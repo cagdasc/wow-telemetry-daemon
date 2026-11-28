@@ -6,6 +6,7 @@ import com.cacaosd.wowtelemetry.data.mapper.CombatStreamMessageDecoder
 import com.cacaosd.wowtelemetry.data.repository.CombatEventRepositoryImpl
 import com.cacaosd.wowtelemetry.data.repository.CombatSessionReplayerImpl
 import com.cacaosd.wowtelemetry.data.repository.DesktopOllamaModelRepository
+import com.cacaosd.wowtelemetry.data.websocket.ManagedWebSocketClient
 import com.cacaosd.wowtelemetry.domain.CombatEventRepository
 import com.cacaosd.wowtelemetry.domain.companion.CompanionServerController
 import com.cacaosd.wowtelemetry.domain.ollama.OllamaModelRepository
@@ -26,9 +27,16 @@ fun networkDataModule() = module {
         }
     }
 
+    single {
+        ManagedWebSocketClient(
+            httpClient = get(),
+            logError = { println(it) }
+        )
+    }
+
     single<CombatEventRepository> {
         CombatEventRepositoryImpl(
-            httpClient = get(),
+            managedWebSocketClient = get(),
             streamMessageDecoder = get(),
             sessionStore = get(),
         )

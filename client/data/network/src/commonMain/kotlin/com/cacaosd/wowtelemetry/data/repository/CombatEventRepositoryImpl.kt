@@ -5,6 +5,9 @@ import com.cacaosd.wowtelemetry.data.mapper.isRecordable
 import com.cacaosd.wowtelemetry.data.mapper.toStreamMessage
 import com.cacaosd.wowtelemetry.data.model.parseCombatEventRoot
 import com.cacaosd.wowtelemetry.data.proto.Envelope
+import com.cacaosd.wowtelemetry.data.websocket.ManagedWebSocketClient
+import com.cacaosd.wowtelemetry.data.websocket.WebSocketConfig
+import com.cacaosd.wowtelemetry.data.websocket.WebSocketConnectionStatus
 import com.cacaosd.wowtelemetry.domain.CombatEventRepository
 import com.cacaosd.wowtelemetry.domain.CombatStreamMessage
 import com.cacaosd.wowtelemetry.domain.DaemonConnectionState
@@ -13,26 +16,20 @@ import com.cacaosd.wowtelemetry.domain.session.CombatLogSessionStore
 import com.cacaosd.wowtelemetry.domain.session.FrameKind
 import com.cacaosd.wowtelemetry.domain.session.IngestMode
 import com.cacaosd.wowtelemetry.domain.session.RawFrame
-import io.ktor.client.HttpClient
-import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
-import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readBytes
 import io.ktor.websocket.readText
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -40,15 +37,15 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okio.IOException
-import kotlin.time.Duration.Companion.seconds
 
 class CombatEventRepositoryImpl(
-    private val httpClient: HttpClient,
+    private val managedWebSocketClient: ManagedWebSocketClient,
     private val streamMessageDecoder: CombatStreamMessageDecoder,
     private val sessionStore: CombatLogSessionStore,
     private val logError: (String) -> Unit = ::println,
 ) : CombatEventRepository {
-    private val selectedUrl = MutableStateFlow<String?>(null)
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
     private val mutableConnectionState = MutableStateFlow(DaemonConnectionState())
     private val mutableIngestMode = MutableStateFlow(IngestMode.LIVE)
     private val mutableCollectError = MutableStateFlow<String?>(null)
@@ -60,6 +57,29 @@ class CombatEventRepositoryImpl(
     override val ingestMode: StateFlow<IngestMode> = mutableIngestMode.asStateFlow()
     override val collectError: StateFlow<String?> = mutableCollectError.asStateFlow()
 
+    init {
+        managedWebSocketClient.connectionStatus.onEach { status ->
+            val url = managedWebSocketClient.selectedUrl.value
+            mutableConnectionState.value = when (status) {
+                WebSocketConnectionStatus.DISCONNECTED -> DaemonConnectionState()
+                WebSocketConnectionStatus.CONNECTING -> DaemonConnectionState(
+                    DaemonConnectionState.Status.CONNECTING,
+                    url ?: ""
+                )
+
+                WebSocketConnectionStatus.CONNECTED -> DaemonConnectionState(
+                    DaemonConnectionState.Status.CONNECTED,
+                    url ?: ""
+                )
+
+                WebSocketConnectionStatus.RECONNECTING -> DaemonConnectionState(
+                    DaemonConnectionState.Status.RECONNECTING,
+                    url ?: ""
+                )
+            }
+        }.launchIn(scope)
+    }
+
     override fun setIngestMode(mode: IngestMode) {
         mutableCollectError.value = null
         mutableIngestMode.value = mode
@@ -67,15 +87,18 @@ class CombatEventRepositoryImpl(
 
     override fun connect(url: String) {
         resetStream()
-        selectedUrl.value = url
         mutableConnectionState.value =
             DaemonConnectionState(DaemonConnectionState.Status.CONNECTING, url)
+        managedWebSocketClient.connect(
+            url = url,
+            config = WebSocketConfig(initialBackoffMs = 3000, backoffMultiplier = 1.0)
+        )
     }
 
     override fun disconnect() {
         resetStream()
-        selectedUrl.value = null
         mutableConnectionState.value = DaemonConnectionState()
+        managedWebSocketClient.disconnect()
     }
 
     private fun resetStream() {
@@ -84,78 +107,49 @@ class CombatEventRepositoryImpl(
     }
 
     override suspend fun clearDaemonBacklog() {
-        val url = selectedUrl.value ?: error("Connect to a daemon before clearing its log.")
-        httpClient.webSocket(urlString = url) {
-            send(Frame.Text("""{"command":"CLEAR_LOG"}"""))
-            for (frame in incoming) {
-                val result = when (frame) {
-                    is Frame.Binary -> Envelope.ADAPTER.decode(frame.readBytes())
-                        .control?.clear_log_result
-                        ?.let { ClearResult(it.success, it.message) }
+        val url = managedWebSocketClient.selectedUrl.value ?: error("Connect to a daemon before clearing its log.")
+        val success = managedWebSocketClient.executeCommand(url, """{"command":"CLEAR_LOG"}""") { frame ->
+            val result = when (frame) {
+                is Frame.Binary -> Envelope.ADAPTER.decode(frame.readBytes())
+                    .control?.clear_log_result
+                    ?.let { ClearResult(it.success, it.message) }
 
-                    is Frame.Text -> {
-                        val root = Json.parseToJsonElement(frame.readText()).jsonObject
-                        if (root["control"]?.jsonPrimitive?.content != CLEAR_LOG_RESULT) null
-                        else ClearResult(
-                            root["success"]?.jsonPrimitive?.booleanOrNull == true,
-                            root["message"]?.jsonPrimitive?.content,
-                        )
-                    }
+                is Frame.Text -> {
+                    val root = Json.parseToJsonElement(frame.readText()).jsonObject
+                    if (root["control"]?.jsonPrimitive?.content != CLEAR_LOG_RESULT) null
+                    else ClearResult(
+                        root["success"]?.jsonPrimitive?.booleanOrNull == true,
+                        root["message"]?.jsonPrimitive?.content,
+                    )
+                }
 
-                    else -> null
-                } ?: continue
-                if (result.success) return@webSocket
-                throw IllegalStateException(result.message ?: "Daemon could not clear its log.")
+                else -> null
             }
+            if (result != null) {
+                if (result.success) true
+                else throw IllegalStateException(result.message ?: "Daemon could not clear its log.")
+            } else {
+                false
+            }
+        }
+        if (!success) {
             error("Daemon closed the connection before confirming the log clear.")
         }
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     override fun events(): Flow<CombatStreamMessage> =
-        selectedUrl
-            .flatMapLatest { url ->
-                if (url == null) emptyFlow() else connectionEvents(url)
+        managedWebSocketClient.incomingFrames
+            .mapNotNull { frame ->
+                val url = managedWebSocketClient.selectedUrl.value ?: ""
+                when (frame) {
+                    is Frame.Binary -> processBinaryFrame(frame, url)
+                    is Frame.Text -> processTextFrame(frame, url)
+                    else -> null
+                }
             }
             .flowOn(Dispatchers.IO)
 
-    private fun connectionEvents(url: String) = flow {
-        while (currentCoroutineContext().isActive) {
-            try {
-                httpClient.webSocket(urlString = url) {
-                    mutableConnectionState.value =
-                        DaemonConnectionState(DaemonConnectionState.Status.CONNECTED, url)
-                    for (frame in incoming) {
-                        val message = when (frame) {
-                            is Frame.Binary -> processBinaryFrame(frame, url)
-                            is Frame.Text -> processTextFrame(frame, url)
-                            else -> null
-                        }
-                        if (message != null) emit(message)
-                    }
-                    val close = closeReason.await()
-                    val description = close?.let { "${it.code}: ${it.message}" } ?: "no close frame"
-                    logError("WebSocket connection to $url closed: $description")
-                }
-                if (currentCoroutineContext().isActive) {
-                    mutableConnectionState.value =
-                        DaemonConnectionState(DaemonConnectionState.Status.RECONNECTING, url)
-                    logRetry(url)
-                    delay(RECONNECT_DELAY)
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                mutableConnectionState.value =
-                    DaemonConnectionState(DaemonConnectionState.Status.RECONNECTING, url)
-                logError("WebSocket connection to $url failed: ${error.message}")
-                logRetry(url)
-                delay(RECONNECT_DELAY)
-            }
-        }
-    }
-
-    private suspend fun DefaultClientWebSocketSession.processBinaryFrame(
+    private suspend fun processBinaryFrame(
         frame: Frame.Binary,
         url: String,
     ): CombatStreamMessage? = try {
@@ -181,7 +175,7 @@ class CombatEventRepositoryImpl(
         logInvalidFrame("protobuf", url, error)
     }
 
-    private suspend fun DefaultClientWebSocketSession.processTextFrame(
+    private suspend fun processTextFrame(
         frame: Frame.Text,
         url: String,
     ): CombatStreamMessage? = try {
@@ -274,21 +268,17 @@ class CombatEventRepositoryImpl(
         }
     }
 
-    private suspend fun DefaultClientWebSocketSession.resume(epoch: Long?) {
+    private suspend fun resume(epoch: Long?) {
         epoch ?: return
         val previousEpoch = streamEpoch
         streamEpoch = epoch
         if (previousEpoch == null) return
         if (previousEpoch != epoch) lastSeq = NO_SEQ
         if (previousEpoch == epoch && lastSeq != NO_SEQ) {
-            send(Frame.Text("""{"command":"RESUME","epoch":$epoch,"from_seq":$lastSeq}"""))
+            managedWebSocketClient.send("""{"command":"RESUME","epoch":$epoch,"from_seq":$lastSeq}""")
         } else if (previousEpoch != epoch) {
             logError("Daemon restarted; events before the restart cannot be replayed")
         }
-    }
-
-    private fun logRetry(url: String) {
-        logError("Retrying WebSocket connection to $url in 3 seconds")
     }
 
     private class ClearResult(val success: Boolean, val message: String?)
@@ -302,6 +292,5 @@ class CombatEventRepositoryImpl(
         const val PROTOCOL_VERSION = 1L
         const val NO_SEQ = -1L
         const val UNSEQUENCED_SEQ = 0L
-        val RECONNECT_DELAY = 3.seconds
     }
 }

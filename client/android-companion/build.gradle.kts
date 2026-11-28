@@ -31,6 +31,7 @@ android {
 
 dependencies {
     implementation(project(":domain"))
+    implementation(project(":data:websocket"))
 
     implementation(libs.android.core.ktx)
     implementation(libs.androidx.activityCompose)
