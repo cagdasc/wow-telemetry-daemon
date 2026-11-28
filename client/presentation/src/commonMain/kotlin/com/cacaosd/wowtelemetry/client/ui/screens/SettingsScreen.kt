@@ -50,6 +50,7 @@ import com.cacaosd.wowtelemetry.client.ui.theme.ChronicleSurface
 import com.cacaosd.wowtelemetry.client.ui.theme.ChronicleTextMuted
 import com.cacaosd.wowtelemetry.client.ui.theme.wowClassColor
 import com.cacaosd.wowtelemetry.domain.CharacterProfile
+import com.cacaosd.wowtelemetry.domain.companion.CompanionServerStatus
 import com.cacaosd.wowtelemetry.domain.ollama.LocalModel
 import com.cacaosd.wowtelemetry.domain.preferences.BatchFlushStrategy
 import com.cacaosd.wowtelemetry.domain.preferences.EffortMode
@@ -66,11 +67,14 @@ fun SettingsScreen(
     isPreloadingModel: Boolean = false,
     isOffloadingModel: Boolean = false,
     modelError: String?,
+    companionServerStatus: CompanionServerStatus = CompanionServerStatus(),
     onSaveCharacterProfile: (CharacterProfile) -> Unit,
     onSaveNarrationSettings: (NarrationSettings) -> Unit,
     onRefreshModels: () -> Unit,
     onPreloadModel: (String) -> Unit = {},
     onOffloadModel: (String) -> Unit = {},
+    onStartCompanionServer: (Int) -> Unit = {},
+    onStopCompanionServer: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(
@@ -89,11 +93,20 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                CharacterProfileCard(
-                    profile = characterProfile,
-                    onSave = onSaveCharacterProfile,
+                Column(
                     modifier = Modifier.weight(0.4f),
-                )
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    CharacterProfileCard(
+                        profile = characterProfile,
+                        onSave = onSaveCharacterProfile,
+                    )
+                    CompanionServerCard(
+                        status = companionServerStatus,
+                        onStartServer = onStartCompanionServer,
+                        onStopServer = onStopCompanionServer,
+                    )
+                }
                 NarrationSettingsCard(
                     settings = narrationSettings,
                     models = ollamaModels,
@@ -119,6 +132,12 @@ fun SettingsScreen(
                 CharacterProfileCard(
                     profile = characterProfile,
                     onSave = onSaveCharacterProfile,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                CompanionServerCard(
+                    status = companionServerStatus,
+                    onStartServer = onStartCompanionServer,
+                    onStopServer = onStopCompanionServer,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 NarrationSettingsCard(
@@ -673,6 +692,110 @@ private fun NarrationSettingsCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = ChronicleTextMuted,
             )
+        }
+    }
+}
+
+@Composable
+fun CompanionServerCard(
+    status: CompanionServerStatus,
+    onStartServer: (Int) -> Unit,
+    onStopServer: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var portInput by remember(status.port) { mutableStateOf(status.port.toString()) }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = ChronicleSurface,
+        border = BorderStroke(1.dp, ChronicleBorder),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Android Companion Server",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = ChronicleGold,
+                )
+                Surface(
+                    color = if (status.isRunning) Color(0xFF2E7D32) else Color(0xFF616161),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(
+                        text = if (status.isRunning) "Running (${status.connectedClients})" else "Stopped",
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            Text(
+                text = "Accepts hands-free voice commands and sends spoken summary playback (TTS) over WebSockets.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ChronicleTextMuted,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = portInput,
+                    onValueChange = { portInput = it },
+                    label = { Text("Server Port") },
+                    modifier = Modifier.weight(0.5f),
+                    singleLine = true,
+                    enabled = !status.isRunning,
+                )
+                if (status.isRunning) {
+                    Button(
+                        onClick = onStopServer,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.weight(0.5f),
+                    ) {
+                        Text("Stop Server")
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            val port = portInput.toIntOrNull() ?: 8766
+                            onStartServer(port)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ChronicleGold),
+                        modifier = Modifier.weight(0.5f),
+                    ) {
+                        Text("Start Server", color = Color.Black)
+                    }
+                }
+            }
+
+            if (status.lastReceivedCommand != null) {
+                Text(
+                    text = "Last Voice Command: \"${status.lastReceivedCommand}\"",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            if (status.error != null) {
+                Text(
+                    text = "Server Error: ${status.error}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 }

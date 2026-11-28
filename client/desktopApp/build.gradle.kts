@@ -4,13 +4,19 @@ plugins {
     alias(libs.plugins.kotlinJvm)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 dependencies {
+    implementation(project(":domain"))
     implementation(project(":presentation"))
     implementation(project(":data"))
 
     implementation(libs.ktor.client.core)
+    implementation(libs.ktor.server.core)
+    implementation(libs.ktor.server.cio)
+    implementation(libs.ktor.server.websockets)
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.koin.core)
     implementation(libs.koin.compose)
     implementation(libs.koin.core.jvm)

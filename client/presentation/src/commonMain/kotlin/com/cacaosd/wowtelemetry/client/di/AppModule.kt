@@ -25,6 +25,7 @@ fun appModule() = module {
             sessionReplayer = get(),
             analyzer = CombatLogAnalyzer(),
             logAttachmentRepository = get(),
+            companionServerController = get(),
         )
     }
 }

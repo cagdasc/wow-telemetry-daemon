@@ -193,11 +193,14 @@ fun App(
                                         isPreloadingModel = uiState.isPreloadingModel,
                                         isOffloadingModel = uiState.isOffloadingModel,
                                         modelError = uiState.ollamaModelError,
+                                        companionServerStatus = uiState.companionServerStatus,
                                         onSaveCharacterProfile = viewModel::saveCharacterProfile,
                                         onSaveNarrationSettings = viewModel::saveNarrationSettings,
                                         onRefreshModels = viewModel::discoverOllamaModels,
                                         onPreloadModel = viewModel::preloadModel,
                                         onOffloadModel = viewModel::offloadModel,
+                                        onStartCompanionServer = viewModel::startCompanionServer,
+                                        onStopCompanionServer = viewModel::stopCompanionServer,
                                     )
                                 }
                             },

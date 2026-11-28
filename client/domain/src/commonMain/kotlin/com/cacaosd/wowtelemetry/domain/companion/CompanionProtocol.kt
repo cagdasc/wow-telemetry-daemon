@@ -1,0 +1,72 @@
+package com.cacaosd.wowtelemetry.domain.companion
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+sealed interface CompanionMessage {
+
+    /**
+     * Outgoing from Android companion -> Desktop App.
+     * Voice command transcript captured by Android STT.
+     */
+    @Serializable
+    @SerialName("voice_command")
+    data class VoiceCommand(
+        val text: String,
+        val timestamp: Long = System.currentTimeMillis(),
+        val sessionId: String? = null,
+    ) : CompanionMessage
+
+    /**
+     * Outgoing from Android companion -> Desktop App.
+     * Status update (e.g. STT listening state or connection details).
+     */
+    @Serializable
+    @SerialName("status_update")
+    data class StatusUpdate(
+        val status: String,
+        val details: String? = null,
+    ) : CompanionMessage
+
+    /**
+     * Incoming to Android companion <- Desktop App.
+     * Spoken summary payload to be spoken via TTS.
+     */
+    @Serializable
+    @SerialName("tts_speak")
+    data class TtsSpeak(
+        val text: String,
+        val priority: String? = null,
+        val utteranceId: String? = null,
+    ) : CompanionMessage
+
+    /**
+     * Incoming to Android companion <- Desktop App.
+     * Command to immediately stop ongoing TTS speech (barge-in or encounter start).
+     */
+    @Serializable
+    @SerialName("tts_stop")
+    data class TtsStop(
+        val reason: String? = null,
+    ) : CompanionMessage
+
+    /**
+     * Incoming to Android companion <- Desktop App.
+     * Encounter start notification.
+     */
+    @Serializable
+    @SerialName("encounter_start")
+    data class EncounterStart(
+        val encounterName: String? = null,
+    ) : CompanionMessage
+
+    /**
+     * Debug or info message from server.
+     */
+    @Serializable
+    @SerialName("status_info")
+    data class StatusInfo(
+        val message: String,
+    ) : CompanionMessage
+}

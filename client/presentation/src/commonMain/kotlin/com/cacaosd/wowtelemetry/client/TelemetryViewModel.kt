@@ -18,6 +18,9 @@ import com.cacaosd.wowtelemetry.domain.EncounterStartEvent
 import com.cacaosd.wowtelemetry.domain.LogAttachment
 import com.cacaosd.wowtelemetry.domain.LogAttachmentRepository
 import com.cacaosd.wowtelemetry.domain.ProcessCombatEventUseCase
+import com.cacaosd.wowtelemetry.domain.companion.CompanionServerController
+import com.cacaosd.wowtelemetry.domain.companion.CompanionServerStatus
+import com.cacaosd.wowtelemetry.domain.companion.NoOpCompanionServerController
 import com.cacaosd.wowtelemetry.domain.ollama.LocalModel
 import com.cacaosd.wowtelemetry.domain.ollama.OllamaModelRepository
 import com.cacaosd.wowtelemetry.domain.preferences.BatchFlushStrategy
@@ -132,6 +135,7 @@ data class TelemetryUiState(
     val attachments: List<LogAttachment> = emptyList(),
     val activeAttachmentCount: Int = 0,
     val contextUsage: ContextUsage? = null,
+    val companionServerStatus: CompanionServerStatus = CompanionServerStatus(),
 )
 
 class TelemetryViewModel(
@@ -145,6 +149,7 @@ class TelemetryViewModel(
     private val sessionReplayer: CombatSessionReplayer,
     private val analyzer: CombatLogAnalyzer,
     private val logAttachmentRepository: LogAttachmentRepository,
+    private val companionServerController: CompanionServerController = NoOpCompanionServerController(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TelemetryUiState())
@@ -336,6 +341,11 @@ class TelemetryViewModel(
                         activeAttachmentCount = attachments.count { att -> att.isEnabled }
                     )
                 }
+            }
+        }
+        viewModelScope.launch {
+            companionServerController.status.collect { status ->
+                _uiState.update { it.copy(companionServerStatus = status) }
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -774,6 +784,20 @@ class TelemetryViewModel(
                 }
             }
         }
+    }
+
+    fun startCompanionServer(port: Int = 8766) {
+        companionServerController.start(port = port) { text ->
+            ask(text)
+        }
+    }
+
+    fun stopCompanionServer() {
+        companionServerController.stop()
+    }
+
+    fun sendTextToCompanion(text: String) {
+        companionServerController.sendTextToCompanion(text)
     }
 
     private fun publishAnalyzedEvents(count: Long = analyzer.eventCount) {

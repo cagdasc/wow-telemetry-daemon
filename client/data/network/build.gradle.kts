@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.kotlin.multiplatform)
     alias(libs.plugins.kotlinMultiplatform)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.wire)
 }
 
@@ -24,6 +25,9 @@ kotlin {
             implementation(libs.ktor.client.cio)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.websockets)
+            implementation(libs.ktor.server.core)
+            implementation(libs.ktor.server.cio)
+            implementation(libs.ktor.server.websockets)
             implementation(libs.koin.core)
             api(libs.wire.runtime)
         }
