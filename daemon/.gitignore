@@ -135,3 +135,5 @@ Cargo.lock
 # Compiled daemon executables in scripts/
 scripts/wow-telemetry-daemon
 scripts/*.exe
+sample_log/*.log
+sample_log/*.txt

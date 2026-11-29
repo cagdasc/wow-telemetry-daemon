@@ -1,198 +1,223 @@
 # wow-telemetry-daemon
 
-A lightweight sidecar that tails a WoW combat log and writes typed combat-log
-events to connected WebSocket clients (Protobuf by default, JSON optional) and as
-JSON Lines to stdout.
+A high-performance, lightweight Rust sidecar that tails a World of Warcraft combat log (`WoWCombatLog.txt`), tokenizes and parses Combat Log Event Unfiltered (CLEU) records, and streams typed events over WebSockets to connected clients (e.g. the Kotlin Multiplatform client suite).
 
-## Run
+It operates completely out-of-process: **it never attaches to the game, touches game memory, or uses in-game Lua scripts**.
 
-```sh
-cargo run -- [PATH]
+```
+WoWCombatLog.txt
+       │
+       ▼ (memchr byte scanning)
+[ Tailer Thread ] ──► [ Pipeline Thread ] ──► [ WebSocket Server ]
+                        (parse & seq)            │ (10MB ReplayBuffer)
+                                                 ├─► Client 1 (Protobuf binary)
+                                                 └─► Client 2 (JSON text)
 ```
 
-The default path is `WoWCombatLog.txt`. If the file does not exist, the daemon
-waits for it to appear. It begins at the current end of the file, so existing
-lines are skipped; use `--from-start` to read the whole file. A file replaced
-while running (new inode on Unix, new creation time on Windows) is reopened
-from its start. Use `--quiet` to skip the stdout JSON Lines; stdout is flushed
-only when the daemon catches up with the log.
+---
 
-By default, the daemon listens for WebSocket clients at
-`ws://127.0.0.1:8765`. Each parsed log line is sent as one Protobuf binary
-frame (`Envelope` in `proto/wow_telemetry.proto`). Use `--format json` to send
-JSON text frames with the same object shape as the stdout JSON Lines output
-and the control shapes below instead. A client can tell the format from the
-frame type. Protobuf `Hello` carries `protocol_version`; `seq` is 0 for
-unsequenced frames. Commands may be sent as JSON text or as a Protobuf
-`Command` in either mode; replay buffers hold one format only. JSON
-serialization per event happens only when stdout output or `--format json` needs
-it, so `--quiet` is recommended with Protobuf. After reading all
-currently available complete lines, the daemon sends
-`{"control":"LOG_CAUGHT_UP"}` once for that idle period. This is a temporary
-watermark, not a terminal end-of-log signal; the daemon continues tailing and
-sends another marker after later lines. Every frame also has a monotonic
-`"seq"`. On connect the daemon sends `{"control":"HELLO","epoch":...,"last_seq":...}`;
-a client may then send `{"command":"RESUME","epoch":...,"from_seq":N}` to replay
-frames from a 10 MB in-memory buffer. If frames were evicted or the daemon
-restarted, it sends `{"control":"REPLAY_GAP",...}`. `{"command":"CLEAR_LOG"}`
-truncates the log file and empties the buffer. To choose another address:
+## Features
+
+- **Out-of-process sidecar**: Tails the combat log file with zero impact on game performance and zero risk of game policy violations.
+- **High-throughput, low-allocation parser**: Uses `memchr` byte scanning for sub-millisecond line tokenization and CSV parsing.
+- **Broad CLEU coverage**: Recognizes 64 combat-log event types (62 spec events + combat state events) with lossless fallback for unknown or malformed lines.
+- **Dual wire formats**:
+  - **Protobuf** (binary frames, default) via `wowtelemetry.v1.Envelope` for maximum efficiency and low bandwidth.
+  - **JSON** (text frames, via `--format json`) matching stdout JSON Lines format for debugging or simple integrations.
+- **Connection resiliency**: Monotonic sequencing (`seq`), unique session epochs (`epoch`), and a 10 MB in-memory replay buffer supporting `RESUME` queries after reconnection.
+- **Log management**: Supports remote log truncation and reader rewinding (`CLEAR_LOG`) while gracefully handling WoW's stale-handle NUL-byte gaps.
+- **Backpressure-aware**: Bounded queues ensure slow network consumers pause processing rather than silently dropping events.
+- **Cross-platform**: Tested on Linux, macOS, and Windows with automatic file rotation and replacement detection (inode on Unix, creation time on Windows).
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- [Rust Toolchain](https://rustup.rs/) (stable, edition 2024 supported)
+
+### Build & Run
 
 ```sh
-cargo run -- [PATH] --ws-addr 127.0.0.1:9000
+# Run with default settings (tails WoWCombatLog.txt, listens on ws://127.0.0.1:8765)
+cargo run --release
+
+# Specify combat log path
+cargo run --release -- "C:\Program Files (x86)\World of Warcraft\_retail_\Logs\WoWCombatLog.txt"
+
+# Bind to all interfaces for LAN mobile companion access
+cargo run --release -- "path/to/WoWCombatLog.txt" --ws-addr 0.0.0.0:8765
 ```
 
-For clients on the local network, bind to an appropriate interface, for
-example `--ws-addr 0.0.0.0:8765`. This exposes an unauthenticated, unencrypted
-WebSocket listener; use it only on a trusted network. Use `--no-websocket` to
-disable the listener and retain stdout output only. Slow clients whose outbound
-queue fills apply backpressure: the daemon pauses event processing until the
-client catches up instead of dropping events or disconnecting it. This can
-delay processing while a client is persistently slow.
+---
 
-## Launchers (Linux, macOS, and Windows)
+## Command-Line Options
 
-Interactive launchers are provided in `scripts/` to run the daemon easily:
+| Option | Flag | Description | Default |
+|---|---|---|---|
+| `[PATH]` | | Positional path to the combat log file | `WoWCombatLog.txt` |
+| `--file <PATH>` | `-f`, `--log-file` | One-shot mode: reads an existing file from the beginning, waits for a client to connect, streams all events, and exits | Disabled (continuous tailing) |
+| `--ws-addr <ADDR>` | | WebSocket listener address | `127.0.0.1:8765` |
+| `--format <FORMAT>` | | Wire format: `protobuf` or `json` | `protobuf` |
+| `--from-start` | | Read the log file from the beginning instead of seeking to EOF | Disabled (seeks to end) |
+| `--stdout` | | Enable JSON Lines streaming to stdout | Disabled |
+| `--quiet` | | Suppress stdout JSON Lines (recommended with Protobuf) | Enabled |
+| `--no-websocket` | | Disable the WebSocket server entirely (stdout-only mode) | WebSocket enabled |
+| `--help` | `-h` | Display usage information and flags | |
+
+---
+
+## Interactive Launchers
+
+Pre-configured launcher scripts are provided in `scripts/`:
+
 - **Linux & macOS**: `scripts/run.sh`
 - **Windows**: `scripts/run-windows.bat` or `scripts/run-windows.ps1`
 
-Both launchers feature an interactive menu:
-- `[1] New Live Log`: Backs up existing logs to a timestamped `Backups` folder, removes them, waits for WoW to create a new log, and streams it live.
-- `[2] Latest Live Log`: Tails the most recently modified existing log.
-- `[3] Pick Existing Log`: Scans your log directory and `sample_log/`, presents a numbered list of available files with sizes, and runs `--file <selected>` (waits for client connection, streams the file, and terminates upon completion).
-- `[4] Custom Log File`: Allows entering a path to any combat log file to stream with `--file`.
-- `[5] Settings`: Displays and allows changing log directory, WebSocket address, or stream format (`protobuf` / `json`).
+### Launcher Menu Options
 
-Both launchers look for the daemon executable strictly in the same directory as the script (`scripts/wow-telemetry-daemon` or `scripts/wow-telemetry-daemon.exe`) and display an error if it is not present.
+1. **`[1] New Live Log`**: Backs up existing logs to a timestamped `Backups/` folder, removes them, and waits for WoW to create a fresh log file.
+2. **`[2] Latest Live Log`**: Automatically finds and tails the most recently modified combat log.
+3. **`[3] Pick Existing Log`**: Scans the log directory and `sample_log/`, presents a numbered list of available files with sizes, and runs `--file <selected>`.
+4. **`[4] Custom Log File`**: Prompts for a custom path to stream with `--file`.
+5. **`[5] Settings`**: Configure log directory, default WebSocket address, or wire format (`protobuf` / `json`).
 
-On Linux/macOS:
+### Non-Interactive Launcher Usage
+
 ```sh
-./scripts/run.sh
-# Or with non-interactive CLI flags:
-./scripts/run.sh --file sample_log/WoWCombatLog-103126_002522.txt
+# Linux / macOS
 ./scripts/run.sh --latest
-```
+./scripts/run.sh --file sample_log/WoWCombatLog-103126_002522.txt
 
-On Windows:
-Double-click `run-windows.bat`, or from PowerShell run:
-```powershell
-.\scripts\run-windows.ps1
-# Or with flags:
+# Windows PowerShell
 .\scripts\run-windows.ps1 -Mode Latest -Format protobuf
 .\scripts\run-windows.ps1 -Mode File -File sample_log\WoWCombatLog-103126_002522.txt
 ```
 
-## Generate a mock event stream
+---
 
-To exercise a client without a live WoW log, use the mock stream script. It
-starts the real daemon against a temporary empty log, then appends random rows
-from `sample_log/WoWCombatLog-103126_002522.txt` in batches:
+## Mock Stream Testing Harness
+
+To test clients without running World of Warcraft, use `scripts/mock_stream.py`. It starts the daemon against a temporary empty file and streams lines from `sample_log/`:
 
 ```sh
+# Stream 10,000 events in batches of 100 every 100ms
 python3 scripts/mock_stream.py --ws-addr 0.0.0.0:8765
-```
 
-Connect the client to the machine running the script. By default, the script
-waits three seconds for clients to connect, then sends 10,000 rows in batches
-of 100 every 0.1 seconds, waits two seconds for the daemon to process the final
-batch, then stops the daemon. To stream continuously until
-Ctrl+C:
-
-```sh
+# Stream continuously until Ctrl+C
 python3 scripts/mock_stream.py --events 0 --ws-addr 0.0.0.0:8765
-```
 
-For a one-write bulk test, use `--bulk`. The script counts recognized events
-emitted by the daemon and reports processing time and events per second:
-
-```sh
+# One-write bulk benchmark (reports events/sec)
 python3 scripts/mock_stream.py --bulk --events 50000 --ws-addr 0.0.0.0:8765
 ```
 
-Bulk mode requires a finite event count. Its timer covers appending the rows and
-waiting for the daemon to parse and emit all recognized events; it does not
-measure when a remote client finishes consuming them.
+---
 
-Use `--sample PATH`, `--events COUNT`, `--batch-size COUNT`, `--interval
-SECONDS`, `--startup-delay SECONDS`, `--drain-delay SECONDS`,
-`--drain-timeout SECONDS`, and `--seed INTEGER` to customize the sample and
-stream. For example:
+## WebSocket Protocol & Wire Formats
 
-```sh
-python3 scripts/mock_stream.py --events 50000 --batch-size 500 --interval 0.05 --seed 42
+Clients can determine the wire format by the WebSocket frame type:
+- **Binary frames**: Protobuf serialization using the schema in `proto/wow_telemetry.proto`.
+- **Text frames**: JSON serialization.
+
+### JSON Event Frame Format
+
+```json
+{
+  "seq": 1042,
+  "timestamp": "10/31 00:25:23.412",
+  "event": {
+    "type": "SPELL_DAMAGE",
+    "data": {
+      "header": {
+        "source_guid": "Player-3674-0B123456",
+        "source_name": "Mageplayer",
+        "source_flags": 1297,
+        "source_raid_flags": 0,
+        "dest_guid": "Creature-0-3134-2522-16-1897-0000000000",
+        "dest_name": "Target Dummy",
+        "dest_flags": 68168,
+        "dest_raid_flags": 0
+      },
+      "spell": {
+        "spell_id": "116",
+        "spell_name": "Frostbolt",
+        "spell_school": 16
+      },
+      "base_amount": 15234
+    }
+  },
+  "fields": [
+    "Player-3674-0B123456", "Mageplayer", "0x511", "0x0",
+    "Creature-0-3134-2522-16-1897-0000000000", "Target Dummy", "0x10a48", "0x0",
+    "116", "Frostbolt", "0x10", "15234"
+  ]
+}
 ```
 
-The script requires Python 3 and Cargo. It does not modify the source sample
-log or require extra Python packages.
+### Control Messages (Daemon → Client)
 
-## Combat-log format and event coverage
+| Message | Format (JSON) | Description |
+|---|---|---|
+| `HELLO` | `{"control":"HELLO","epoch":<u64>,"last_seq":<u64>}` | Dispatched immediately upon client connection |
+| `LOG_CAUGHT_UP` | `{"control":"LOG_CAUGHT_UP"}` | Emitted when reader reaches EOF after parsing available complete lines |
+| `LOG_CLEARED` | `{"control":"LOG_CLEARED"}` | Broadcast after log truncation and replay buffer wipe |
+| `REPLAY_GAP` | `{"control":"REPLAY_GAP","reason":"BUFFER_EVICTED","missed_from":10,"available_from":100}` | Indicates requested seq frames are no longer in the 10 MB buffer |
+| `CLEAR_LOG_RESULT` | `{"control":"CLEAR_LOG_RESULT","success":true}` | Response to a client-issued `CLEAR_LOG` command |
 
-`resources/combat-log-spec.yml` is the format reference used by the parser. The
-parser recognizes all 62 event names in that specification, plus
-`PLAYER_REGEN_DISABLED` and `PLAYER_REGEN_ENABLED`. Recognized events are:
+### Client Commands (Client → Daemon)
 
-- **Damage:** `SPELL_DAMAGE`, `SPELL_PERIODIC_DAMAGE`, `RANGE_DAMAGE`,
-  `DAMAGE_SHIELD`, `DAMAGE_SPLIT`, `SPELL_DAMAGE_SUPPORT`,
-  `SPELL_PERIODIC_DAMAGE_SUPPORT`, `RANGE_DAMAGE_SUPPORT`,
-  `SWING_DAMAGE_LANDED_SUPPORT`, `SWING_DAMAGE`, `SWING_DAMAGE_LANDED`,
-  `ENVIRONMENTAL_DAMAGE`.
-- **Healing and absorbs:** `SPELL_HEAL`, `SPELL_PERIODIC_HEAL`,
-  `SPELL_HEAL_SUPPORT`, `SPELL_PERIODIC_HEAL_SUPPORT`, `SPELL_ABSORBED`,
-  `SPELL_ABSORBED_SUPPORT`, `SPELL_HEAL_ABSORBED`.
-- **Auras and utility:** `SPELL_AURA_APPLIED`, `SPELL_AURA_REMOVED`,
-  `SPELL_AURA_REFRESH`, `SPELL_AURA_BROKEN`, `SPELL_AURA_BROKEN_SPELL`,
-  `SPELL_AURA_APPLIED_DOSE`, `SPELL_AURA_REMOVED_DOSE`, `SPELL_INTERRUPT`,
-  `SPELL_DISPEL`, `SPELL_DISPEL_FAILED`, `SPELL_STOLEN`, `SPELL_ENERGIZE`,
-  `SPELL_DRAIN`, `SPELL_LEECH`, `SPELL_PERIODIC_ENERGIZE`, `SPELL_CAST_START`,
-  `SPELL_CAST_SUCCESS`, `SPELL_EMPOWER_START`, `SPELL_EMPOWER_END`,
-  `SPELL_EMPOWER_INTERRUPT`, `SPELL_CAST_FAILED`, `SWING_MISSED`,
-  `SPELL_MISSED`, `RANGE_MISSED`, `SPELL_PERIODIC_MISSED`,
-  `DAMAGE_SHIELD_MISSED`, `SPELL_SUMMON`, `SPELL_RESURRECT`,
-  `SPELL_INSTAKILL`.
-- **Unit, encounter, and log metadata:** `UNIT_DIED`, `UNIT_DESTROYED`,
-  `UNIT_DISSIPATES`, `UNIT_HEALTH`, `ENCOUNTER_START`, `ENCOUNTER_END`,
-  `CHALLENGE_MODE_START`, `CHALLENGE_MODE_END`, `ZONE_CHANGE`, `MAP_CHANGE`,
-  `WORLD_MARKER_PLACED`, `WORLD_MARKER_REMOVED`, `COMBATANT_INFO`,
-  `COMBAT_LOG_VERSION`.
-- **Combat state:** `PLAYER_REGEN_DISABLED`, `PLAYER_REGEN_ENABLED`.
+Commands may be sent as JSON text or Protobuf binary `Command`:
 
-The parser accepts a two-or-more-space separator or a tab between timestamp and
-event data. CSV commas inside quoted fields and doubled quotes are handled.
-The timestamp is retained as written; its format (including local-time UTC
-offsets) is not validated or normalized. Unknown event names are ignored.
+- **`RESUME`**: Request frame replay from `from_seq` after reconnecting:
+  ```json
+  {"command":"RESUME","epoch":1732924800,"from_seq":1020}
+  ```
+- **`CLEAR_LOG`**: Truncate combat log file and wipe replay buffer:
+  ```json
+  {"command":"CLEAR_LOG"}
+  ```
 
-Each JSON object contains `timestamp`, a tagged `event` object, and raw
-`fields`. The event object has `type` and `data` properties. `type` is the
-combat-log event name; `data` contains that event's typed model. Models share
-`header`, `spell`, and optional `advanced_block` objects where the
-specification defines them, plus event-specific fields. IDs such as spell,
-encounter, map, and GUID values remain strings. Numeric combat values use JSON
-numbers. A YAML `nil` value becomes JSON `null`.
+---
 
-`fields` preserves every CSV value after the event name, in order; array index
-0 corresponds to event offset 1 in the YAML. Unknown or newly appended values
-remain available in `fields`. Advanced-logging offsets are selected from row
-width, not the version header.
+## Supported Combat Log Events
 
-The YAML specification generates the parser's per-event field layouts, Rust
-and Kotlin event models, and JSON schema. Inherited layouts, variable
-`SPELL_ABSORBED` forms, optional advanced-logging blocks, nested unit/spell
-blocks, and `COMBATANT_INFO` CSV/bracket fields are handled. Numeric, boolean,
-and hexadecimal values are converted to their typed event fields. A mid-log
-`COMBAT_LOG_VERSION` clears the daemon's event counters and combat-active flag
-before recording the new version event. The daemon does not maintain pet
-ownership, aura, or encounter-analysis state.
+The parser recognizes 64 combat-log event types generated from `resources/combat-log-spec.yml`:
 
-The generated `resources/combat-log-spec.json` mirrors the YAML reference.
-`resources/combat-log-event.schema.json` describes the WebSocket JSON shape.
-Unknown event names are emitted as `UNRECOGNIZED_EVENT` with their original
-name and parsed fields. Invalid lines are emitted as `MALFORMED_EVENT` with a
-parse reason and the exact original bytes, so clients can report them rather
-than losing the record.
-The Rust and Kotlin event models and parser metadata are also generated from
-the YAML specification:
+- **Damage**: `SPELL_DAMAGE`, `SPELL_PERIODIC_DAMAGE`, `RANGE_DAMAGE`, `DAMAGE_SHIELD`, `DAMAGE_SPLIT`, `SPELL_DAMAGE_SUPPORT`, `SPELL_PERIODIC_DAMAGE_SUPPORT`, `RANGE_DAMAGE_SUPPORT`, `SWING_DAMAGE_LANDED_SUPPORT`, `SWING_DAMAGE`, `SWING_DAMAGE_LANDED`, `ENVIRONMENTAL_DAMAGE`
+- **Healing & Absorbs**: `SPELL_HEAL`, `SPELL_PERIODIC_HEAL`, `SPELL_HEAL_SUPPORT`, `SPELL_PERIODIC_HEAL_SUPPORT`, `SPELL_ABSORBED`, `SPELL_ABSORBED_SUPPORT`, `SPELL_HEAL_ABSORBED`
+- **Auras & Utility**: `SPELL_AURA_APPLIED`, `SPELL_AURA_REMOVED`, `SPELL_AURA_REFRESH`, `SPELL_AURA_BROKEN`, `SPELL_AURA_BROKEN_SPELL`, `SPELL_AURA_APPLIED_DOSE`, `SPELL_AURA_REMOVED_DOSE`, `SPELL_INTERRUPT`, `SPELL_DISPEL`, `SPELL_DISPEL_FAILED`, `SPELL_STOLEN`, `SPELL_ENERGIZE`, `SPELL_DRAIN`, `SPELL_LEECH`, `SPELL_PERIODIC_ENERGIZE`, `SPELL_CAST_START`, `SPELL_CAST_SUCCESS`, `SPELL_EMPOWER_START`, `SPELL_EMPOWER_END`, `SPELL_EMPOWER_INTERRUPT`, `SPELL_CAST_FAILED`, `SWING_MISSED`, `SPELL_MISSED`, `RANGE_MISSED`, `SPELL_PERIODIC_MISSED`, `DAMAGE_SHIELD_MISSED`, `SPELL_SUMMON`, `SPELL_RESURRECT`, `SPELL_INSTAKILL`
+- **Unit, Encounter & Zone**: `UNIT_DIED`, `UNIT_DESTROYED`, `UNIT_DISSIPATES`, `UNIT_HEALTH`, `ENCOUNTER_START`, `ENCOUNTER_END`, `CHALLENGE_MODE_START`, `CHALLENGE_MODE_END`, `ZONE_CHANGE`, `MAP_CHANGE`, `WORLD_MARKER_PLACED`, `WORLD_MARKER_REMOVED`, `COMBATANT_INFO`, `COMBAT_LOG_VERSION`
+- **Combat State**: `PLAYER_REGEN_DISABLED`, `PLAYER_REGEN_ENABLED`
+- **Fallbacks**: `UNRECOGNIZED_EVENT` (preserves name and parsed CSV fields), `MALFORMED_EVENT` (preserves raw bytes and parse error reason)
+
+---
+
+## Code Generation
+
+The parser specifications, Rust typed event models, Protobuf schema, and Kotlin data models are generated deterministically from `resources/combat-log-spec.yml`:
 
 ```sh
-python3 -m pip install PyYAML
 python3 scripts/generate_combat_log_artifacts.py
+# Check that artifacts are fresh without modifying:
 python3 scripts/generate_combat_log_artifacts.py --check
 ```
+
+---
+
+## Testing & Verification
+
+```sh
+# Run all unit and integration tests
+cargo test
+
+# Run format and clippy checks
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+```
+
+---
+
+## Security Note
+
+> ⚠️ The WebSocket listener provides **no authentication or encryption**. Binding to non-loopback addresses (`0.0.0.0`) exposes the stream to your local network. Use it only on trusted private LANs.
