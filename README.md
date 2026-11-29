@@ -1,33 +1,210 @@
 # WoW Telemetry
 
-Out-of-process telemetry for World of Warcraft combat logs. It never touches the game process and adds no in-game Lua hooks.
+Out-of-process telemetry and companion ecosystem for World of Warcraft combat logs. It never touches the game process and adds no in-game Lua hooks.
 
-- **`daemon/`** (Rust) tails `WoWCombatLog.txt`, parses each combat-log line into a typed event, and publishes one JSON text frame per event over WebSocket. It also writes JSON lines to stdout.
-- **`client/`** (Kotlin Multiplatform, Desktop/JVM) connects to the daemon, groups events into batches, and asks a local Ollama model to narrate each batch. Supporting documents from `./knowledge` are added to the prompt as context.
+```
+WoWCombatLog.txt ──► Rust Daemon ──WebSocket──► Kotlin Client ──► Android Companion
+                     (parse & stream)           (analyze & narrate)  (TTS voice alerts)
+```
 
-The WebSocket JSON stream is the only contract between them.
+## Components
 
-## What works today
+| Component | Language | Description |
+|-----------|----------|-------------|
+| [`daemon/`](daemon/) | Rust | Sidecar that tails `WoWCombatLog.txt`, parses CLEU records, and streams typed events over WebSocket (Protobuf binary default, JSON optional). Also writes JSON Lines to stdout. |
+| [`client/`](client/) | Kotlin Multiplatform | App suite with desktop, Android, and companion targets. Receives the event stream, runs deterministic combat analysis, narrates via local LLM, and broadcasts voice summaries. |
 
-- Typed events for the events in the combat-log spec, plus typed fallbacks for unrecognized and malformed lines.
-- Sequenced frames, a 10 MB in-memory replay buffer, and `RESUME` after a client reconnect.
-- A `LOG_CAUGHT_UP` marker that tells the client a batch is complete.
-- Manual Connect/Disconnect, clearing client history, and clearing the daemon's log file.
-- Ollama model discovery and selection, a temperature setting, and a configurable batch-flush strategy.
+### Client Applications
 
-## Not implemented yet
+| Module | Platform | Purpose |
+|--------|----------|---------|
+| `:desktopApp` | Desktop/JVM | Main client — connects to daemon, runs combat analysis, Koog/Ollama narration, Room databases, and companion WebSocket server |
+| `:androidApp` | Android (SDK 37) | Full Android client with LAN daemon connectivity and `ACCESS_LOCAL_NETWORK` permission handling |
+| `:android-companion` | Android | Lightweight companion — receives narration over LAN from desktop client and plays TTS audio alerts |
+| `:data:websocket` | KMP shared | Centralized `ManagedWebSocketClient` with exponential backoff reconnection and one-shot command execution |
 
-Metadata import, combat metrics, encounter analysis, and durable replay across daemon restarts. Narration only rephrases the received events; it does not compute combat rules.
+The WebSocket protocol is the contract connecting all components. See the [protocol specification](#websocket-protocol) below.
 
-## Quick start
+## What Works Today
+
+- **Typed event streaming** — 64 recognized combat-log event types with Protobuf and JSON support
+- **Sequenced frames** — monotonic `seq` numbering, 10 MB daemon replay buffer, seamless `RESUME` after client reconnection
+- **Resilient transport** — `ManagedWebSocketClient` with configurable backoff (500ms initial, 1.5× multiplier, 5s max)
+- **Combat analysis** — deterministic damage, healing, interrupt, and death tracking via `CombatLogAnalyzer`
+- **LLM narration** — Ollama model discovery, custom temperature, batch-flush strategies (silence watchdog / flush-on-disconnect)
+- **Session storage** — Room-backed local sessions with replay capability
+- **Android Companion** — live TTS voice narration over LAN
+- **Mock streaming** — Python test harness for exercising clients without a live WoW log
+- **Cross-platform launchers** — interactive shell/batch/PowerShell scripts for Linux, macOS, and Windows
+
+## Quick Start
+
+### Prerequisites
+
+| Component | Requirement |
+|-----------|-------------|
+| Daemon | Rust toolchain (stable) |
+| Client | JDK 17+, Gradle (wrapper included) |
+| Android apps | Android SDK, device or emulator |
+| LLM narration | [Ollama](https://ollama.ai) running locally (optional) |
+
+### 1. Run the Daemon (Host Machine)
+
+The daemon tails the combat log and listens on `ws://127.0.0.1:8765` by default (or bind to `0.0.0.0:8765` for LAN companion access).
+
+#### Windows (Where World of Warcraft Runs)
+
+- **Interactive Launchers** (easiest):
+  - Double-click `daemon\scripts\run-windows.bat`, or
+  - Run via PowerShell:
+    ```powershell
+    .\daemon\scripts\run-windows.ps1
+    ```
+- **Via Cargo**:
+  ```powershell
+  cd daemon
+  cargo run --release -- "C:\Program Files (x86)\World of Warcraft\_retail_\Logs\WoWCombatLog.txt"
+  ```
+  For LAN clients (mobile companion):
+  ```powershell
+  cargo run --release -- "C:\Program Files (x86)\World of Warcraft\_retail_\Logs\WoWCombatLog.txt" --ws-addr 0.0.0.0:8765
+  ```
+
+#### Linux & macOS
+
+- **Interactive Launcher**:
+  ```sh
+  ./daemon/scripts/run.sh
+  ```
+- **Via Cargo**:
+  ```sh
+  cd daemon
+  cargo run --release -- "path/to/WoWCombatLog.txt"
+  ```
+  For LAN clients:
+  ```sh
+  cargo run --release -- "path/to/WoWCombatLog.txt" --ws-addr 0.0.0.0:8765
+  ```
+
+### 2. Run the Desktop Client
 
 ```sh
-cd daemon && cargo run --release -- "path/to/WoWCombatLog.txt"
 cd client && ./gradlew :desktopApp:run
 ```
 
-Enter the daemon address (default `127.0.0.1:8765`) in the client and press Connect.
+Enter the daemon address (default `127.0.0.1:8765`) and click **Connect**.
 
-The WebSocket listener is unauthenticated and unencrypted. It binds to localhost by default; use `--ws-addr 0.0.0.0:8765` only on a trusted network.
+Prefill the address via CLI or environment variable:
 
-See `daemon/README.md` and `client/README.md` for details, and `AGENTS.md` for the protocol contract.
+```sh
+./gradlew :desktopApp:run --args="--ws-url ws://192.168.0.15:8765"
+# or
+WOW_TELEMETRY_WS_URL=ws://192.168.1.50:8765 ./gradlew :desktopApp:run
+```
+
+### 3. Run the Android Companion (optional)
+
+```sh
+cd client && ./gradlew :android-companion:installDebug
+```
+
+Enter the desktop client's LAN IP and companion port to start live TTS voice announcements.
+
+### 4. Mock Event Stream (testing without WoW)
+
+```sh
+python3 daemon/scripts/mock_stream.py --ws-addr 0.0.0.0:8765
+```
+
+## WebSocket Protocol
+
+The daemon sends one frame per recognized combat-log event. Protobuf binary by default (`proto/wow_telemetry.proto`), JSON text with `--format json`.
+
+### JSON Frame Shape
+
+```json
+{
+  "seq": 42,
+  "timestamp": "10/28 15:04:05.123",
+  "event": {
+    "type": "SPELL_DAMAGE",
+    "data": {
+      "header": {
+        "source_guid": "Player-1",
+        "source_name": "Mage",
+        "source_flags": 1297,
+        "source_raid_flags": 0,
+        "dest_guid": "Creature-2",
+        "dest_name": "Target",
+        "dest_flags": 16,
+        "dest_raid_flags": 0
+      },
+      "spell": { "spell_id": "1234", "spell_name": "Fireball", "spell_school": 4 },
+      "base_amount": 250
+    }
+  },
+  "fields": ["Player-1", "Mage", "0x511", "0", "Creature-2", "Target", "0x10", "0", "1234", "Fireball"]
+}
+```
+
+### Key Protocol Details
+
+- Every frame carries a monotonic `seq` number.
+- `fields` preserves raw CSV values losslessly alongside the typed `event.data`.
+- IDs (spell, encounter, map, GUID) remain strings at the boundary.
+- `"nil"` input fields become JSON `null`.
+
+### Control Messages (daemon → client)
+
+| Control | Purpose |
+|---------|---------|
+| `HELLO` | Sent on connect with `epoch` and `last_seq` |
+| `LOG_CAUGHT_UP` | Marks the end of a batch of available events |
+| `LOG_CLEARED` | Sent after log truncation and replay buffer wipe |
+| `REPLAY_GAP` | Frames were evicted or epoch changed; includes `missed_from` and `available_from` |
+| `CLEAR_LOG_RESULT` | Result of a client-issued `CLEAR_LOG` command |
+
+### Client Commands (client → daemon)
+
+| Command | Purpose |
+|---------|---------|
+| `RESUME` | Replay frames from `from_seq` for a given `epoch` |
+| `CLEAR_LOG` | Truncate the combat log file and clear the replay buffer |
+
+## Security
+
+> **⚠️ The daemon and companion WebSocket servers are unauthenticated and unencrypted.** Bind to non-loopback addresses (`0.0.0.0`) only on trusted local networks.
+
+## CI
+
+GitHub Actions runs on push/PR to `main`:
+- **Artifact freshness check** — verifies generated code matches the YAML specification
+- **Rust daemon** — `cargo fmt --check`, `clippy --all-targets -D warnings`, `cargo test`
+
+## Project Structure
+
+```
+wow-telemetry/
+├── daemon/                    # Rust sidecar (parsing, streaming)
+│   ├── src/                   # Rust source modules
+│   ├── proto/                 # Protobuf schema
+│   ├── resources/             # YAML spec, JSON schema
+│   ├── scripts/               # Launchers, mock stream, code generator
+│   └── sample_log/            # Sample combat log files for testing
+├── client/                    # Kotlin Multiplatform client suite
+│   ├── desktopApp/            # Desktop JVM application
+│   ├── androidApp/            # Full Android application
+│   ├── android-companion/     # Android TTS companion
+│   ├── domain/                # Domain models and contracts
+│   ├── data/                  # Data layer
+│   │   ├── network/           # WebSocket transport and DTOs
+│   │   ├── local/             # Room database, DAOs, entities
+│   │   └── websocket/         # ManagedWebSocketClient (KMP shared)
+│   ├── combat-log/            # Deterministic combat analysis
+│   ├── agent/                 # Koog/Ollama LLM narration
+│   └── presentation/          # ViewModel, Compose UI, navigation
+├── .github/workflows/ci.yml   # CI pipeline
+└── AGENTS.md                  # AI agent development guide
+```
+
+See [`daemon/README.md`](daemon/README.md) and [`client/README.md`](client/README.md) for component-specific documentation.

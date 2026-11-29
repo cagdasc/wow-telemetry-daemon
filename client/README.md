@@ -1,110 +1,194 @@
 # WoW Telemetry Client
 
-A Kotlin Multiplatform project with a Desktop/JVM client that connects to the
-`wow-telemetry-daemon` WebSocket and narrates incoming combat-event batches.
+A Kotlin Multiplatform (KMP) client suite for `wow-telemetry-daemon`. It connects to the daemon's WebSocket stream,
+performs deterministic combat analysis, generates narrative battle summaries using local LLMs (Ollama via Koog),
+persists combat sessions, and broadcasts real-time spoken alerts to an Android mobile companion.
 
-## Run
+```
+                  ┌──────────────────────┐
+                  │ wow-telemetry-daemon │
+                  │ (ws://127.0.0.1:8765)│
+                  └──────────┬───────────┘
+                             │ Protobuf / JSON frames
+                             ▼
+┌────────────────────────────────────────────────────────┐
+│                      :desktopApp                       │
+│                                                        │
+│  ┌──────────────────┐          ┌────────────────────┐  │
+│  │:data:websocket   │          │:combat-log         │  │
+│  │ManagedWSClient   │─────────►│CombatLogAnalyzer   │  │
+│  └──────────────────┘          │(damage, heals, etc)│  │
+│                                └─────────┬──────────┘  │
+│                                          │             │
+│  ┌──────────────────┐          ┌─────────▼──────────┐  │
+│  │:data:local       │          │:agent              │  │
+│  │Room (metadata)   │          │CombatEventNarrator │  │
+│  │.wowlog (sessions)│          │(Koog + Ollama)     │  │
+│  └──────────────────┘          └─────────┬──────────┘  │
+│                                          │             │
+│  ┌───────────────────────────────────────▼──────────┐  │
+│  │:presentation (Compose Multiplatform Desktop UI)  │  │
+│  └──────────────────┬───────────────────────────────┘  │
+│                     │ Ktor WebSocket Server            │
+└─────────────────────┼──────────────────────────────────┘
+                      │ LAN Broadcast
+                      ▼
+┌────────────────────────────────────────────────────────┐
+│                  :android-companion                    │
+│                                                        │
+│  ┌──────────────────┐          ┌────────────────────┐  │
+│  │CompanionWSClient │─────────►│SpeechEngine        │  │
+│  │(LAN connection)  │          │(Android TTS / STT) │  │
+│  └──────────────────┘          └────────────────────┘  │
+│  ┌──────────────────────────────────────────────────┐  │
+│  │Compose UI (connection, audio volume, status)     │  │
+│  └──────────────────────────────────────────────────┘  │
+└────────────────────────────────────────────────────────┘
+```
 
-The client starts disconnected and prefills `127.0.0.1:8765`:
+---
+
+## Applications & Modules
+
+| Module                   | Platform         | Description                                                                                                                                                                                                                   |
+|--------------------------|------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`:desktopApp`**        | Desktop / JVM    | Main desktop application. Connects to the daemon, runs combat metrics, hosts local Room databases, executes Ollama LLM narration via Koog, and broadcasts voice alerts via an embedded Ktor WebSocket server.                 |
+| **`:androidApp`**        | Android (SDK 37) | Full Android client application providing live stream ingestion, combat overview, and local session playback on mobile devices.                                                                                               |
+| **`:android-companion`** | Android          | Hands-free companion app. Connects over LAN to the desktop companion server and delivers real-time voice callouts using Android Text-To-Speech (TTS).                                                                         |
+| **`:data:websocket`**    | KMP shared       | Centralized managed WebSocket client library (`ManagedWebSocketClient`, `WebSocketConfig`). Features exponential backoff reconnection, connection state tracking, and isolated one-shot command execution (`executeCommand`). |
+| **`:data:network`**      | KMP shared       | Wire Protobuf mappers (`ProtoCombatLogEventMapper`), JSON DTO decoders, repository implementations, and companion server controller.                                                                                          |
+| **`:data:local`**        | KMP shared       | Multiplatform Room databases (`AppDatabase`, `CharacterProfileDatabase`), DataStore settings (`DesktopNarrationSettingsRepository`), and `.wowlog` session file persistence.                                                  |
+| **`:combat-log`**        | KMP shared       | Deterministic combat event transformation, pet attribution, encounter tracking, and cumulative statistics calculation (`CombatLogAnalyzer`).                                                                                  |
+| **`:agent`**             | KMP shared       | Koog AI narration integration (`CombatEventNarrator`), supporting documentation retrieval (`SupportingFileReader`), and prompt guardrails.                                                                                    |
+| **`:domain`**            | KMP shared       | Pure domain models, companion wire protocol (`CompanionMessage`), repository interfaces, and use cases. Free of UI and framework dependencies.                                                                                |
+| **`:presentation`**      | KMP shared       | Reactive ViewModel (`TelemetryViewModel`), Navigation 3 routing (`Route`, `AppNavigator`), Chronicle theme, and Compose UI components.                                                                                        |
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- **JDK 17+** (Java 21 recommended)
+- **Android SDK** (for `:androidApp` and `:android-companion`)
+- **[Ollama](https://ollama.ai)** running locally with a model pulled (e.g. `ollama run llama3.2`) for AI narration
+
+### 1. Run the Desktop Client
 
 ```sh
+cd client
 ./gradlew :desktopApp:run
 ```
 
-Enter a daemon address in the connection panel and select **Connect**. To
-prefill a different address, use `--ws-url`:
+#### Prefill Connection Address
+
+Configure the daemon address via command-line argument or environment variable:
 
 ```sh
-./gradlew :desktopApp:run --args="--ws-url ws://192.168.0.15:8765"
+# Via Gradle CLI argument
+./gradlew :desktopApp:run --args="--ws-url ws://127.0.0.1:8765"
+
+# Via environment variable
+WOW_TELEMETRY_WS_URL=ws://192.168.1.100:8765 ./gradlew :desktopApp:run
 ```
 
-`WOW_TELEMETRY_WS_URL` also prefills the address; the command-line option takes
-precedence:
+### 2. Run the Android Companion App
 
 ```sh
-WOW_TELEMETRY_WS_URL=ws://192.168.1.50:8765 ./gradlew :desktopApp:run
+cd client
+./gradlew :android-companion:installDebug
 ```
 
-The client retries every three seconds while connected if the daemon is not
-reachable or disconnects. Select **Disconnect** to stop retries. The data layer decodes one JSON text frame per event,
-preserves raw string IDs and ordered fields, and exposes the stream as a Flow.
-The client sends a WebSocket Ping every 20 seconds to keep idle connections
-active; the daemon responds with Pong frames.
-The daemon also sends `{"control":"LOG_CAUGHT_UP"}` after draining currently
-available complete log lines; this flushes the current client batch and does
-not mean logging has ended. Event frames carry a tagged `event` object with a
-`type` discriminator and a type-specific `data` object. The sealed event
-classes and decoder are generated from the daemon's combat-log specification.
+1. Launch the app on your Android device.
+2. Enter your desktop machine's LAN IP address and the companion server port (default `8766`).
+3. Tap **Connect** to start receiving real-time spoken battle announcements.
 
-## Architecture
-
-- `domain/` contains framework-independent event models, repository contracts,
-  and the event observation use case.
-- `data/network/` owns Ktor WebSocket transport and event decoding;
-  `data/local/` owns Room storage, repositories, and migrations. `data/`
-  composes their Koin modules.
-- `combat-log/` turns transport events into enriched, analysis-ready event and
-  batch models.
-- `agent/` owns Koog/Ollama narration and role-based chat memory.
-- `presentation/` owns the lifecycle-aware ViewModel and reactive state;
-  `desktopApp/` owns Compose UI and JVM-specific startup/wiring.
-- The client batches streamed events until the daemon's caught-up marker arrives (with a quiet-time fallback for older
-  daemons), then automatically narrates cumulative computed statistics
-  with a Koog agent
-  and Ollama at `http://localhost:11434` using the selected model. Open **Settings** to discover installed Ollama models
-  and select one. Each batch
-  displays its first and last
-  log timestamps. Live narration, collected summaries, and questions share
-  in-memory Koog history for the current dataset. **Clear client history** or
-  opening another session resets it. The status bar reports the last request's
-  input tokens and the running model's context limit when available. It does not
-  predict the next request's size. History has no size limit; Ollama may truncate
-  context in long sessions. The agent must not invent facts.
-
-Character name, class, specialization, realm, and region can be saved in the
-Character settings dialog. The profile is stored in its own Room database and
-added as the first user turn of each new chat; it is not embedded in the system
-prompt. Profile storage is separate from the existing spell/creature metadata
-database, which remains at schema version 1 and requires no migration.
-
-**Clear client history** removes the current narration and chat context. **Clear daemon backlog** truncates the
-combat-log file and empties the daemon's
-replay buffer. WoW may keep writing at its old offset, leaving NUL bytes at the
-start of the file; the daemon strips them from the first new line. Narration settings persist
-temperature in desktop preferences. Supporting `.md` and `.txt` documents can
-be placed in `./knowledge`; the client ranks files by word overlap and adds up
-to three relevant documents to the Koog prompt. The directory is created when
-the client first requests supporting context.
-
-The daemon's `CLEAR_LOG` WebSocket command is unauthenticated and unencrypted,
-like the event stream. Any connected client can discard unread daemon entries;
-expose the daemon only on trusted networks.
-
-The indexed metadata repositories are ready, but metadata import and encounter
-analysis are not implemented yet.
-
-## LAN setup
-
-The daemon listens on localhost by default. To accept clients from another
-computer, start it on the daemon host with:
+### 3. Run the Full Android App
 
 ```sh
-wow-telemetry-daemon /path/to/WoWCombatLog.txt --ws-addr 0.0.0.0:8765
+cd client
+./gradlew :androidApp:installDebug
 ```
 
-Enter the daemon host's LAN IP (not `0.0.0.0`) in the client's connection panel, and
-allow TCP port `8765` through the daemon host's firewall. The daemon currently
-uses an unauthenticated, unencrypted WebSocket; use it only on a trusted
-network.
+---
 
-## Build
+## Key Features
+
+### 1. Centralized WebSocket Client (`:data:websocket`)
+
+All WebSocket communication delegates to `ManagedWebSocketClient`, configured via `WebSocketConfig`:
+
+- **Initial retry delay**: 500 ms (eager connection retry)
+- **Backoff multiplier**: 1.5×
+- **Maximum backoff delay**: 5,000 ms
+- **Automated Reconnect**: Re-establishes connection and sends `RESUME` with `epoch` and `last_seq` to replay missed
+  frames from the daemon's ring buffer.
+- **One-Shot Command Execution**: `executeCommand` opens a short-lived isolated WebSocket session for administrative
+  commands (e.g. `CLEAR_LOG`) without interrupting the continuous combat event stream.
+
+### 2. Ingest Modes & Session Replay
+
+- **`LIVE` (default)**: Parses and processes combat events in real time as they arrive from the daemon.
+- **`COLLECT`**: In addition to live analysis, spills raw frames into an append-only `.wowlog` session file via
+  `CombatLogSessionStore`.
+- **Session Replay**: Saved `.wowlog` sessions can be replayed at any time in 2,000-frame chunks for post-match review
+  and retrospective AI narration.
+
+### 3. Deterministic Combat Analysis (`:combat-log`)
+
+Core calculations never rely on an LLM:
+
+- **Effective Damage**: Community-standard formula `max(0, baseAmount + blocked + resisted - max(0, overkill))`.
+  Excludes support, landed-support, and split duplicates.
+- **Effective Healing**: `max(0, amount - overheal)` plus non-excluded `SPELL_ABSORBED` shields.
+- **Pet Attribution**: `PetRegistry` automatically maps pet damage, healing, and interrupts back to their player owner.
+- **Encounters**: Tracks dungeon and raid boss encounters with pull timings, wipe/kill detection, and player rosters.
+
+### 4. AI Combat Narration (`:agent`)
+
+- Powered by **[Koog](https://github.com/JetBrains/koog)** connecting to local **Ollama** (`http://localhost:11434`).
+- **Batch-flush strategies**:
+  - `SILENCE_WATCHDOG` (default): Flushes on `LOG_CAUGHT_UP` or after silence timeout (5–20s, default 10s).
+  - `FLUSH_ON_DISCONNECT`: Flushes on `LOG_CAUGHT_UP` or when daemon connection drops.
+- **Context Injection**: Automatically incorporates up to 3 relevant knowledge files from `knowledge/` based on
+  encounter keywords.
+- **Strict Guardrails**: Prompts enforce that the model only phrases computed statistics as facts and never hallucinates
+  numbers, timings, or combat outcomes.
+
+### 5. Android Companion Voice System (`:android-companion`)
+
+- Communicates via `CompanionMessage` JSON protocol over LAN WebSocket.
+- Supported message types:
+  - `tts_speak`: Speaks narrated battle summaries via Android TTS.
+  - `tts_stop`: Immediately cancels active speech upon encounter start or barge-in.
+  - `voice_command`: Captures speech input from the player via Android STT to send queries back to desktop.
+  - `encounter_start`: Alerts mobile companion of boss engage.
+
+---
+
+## Security & LAN Configuration
+
+- **Unauthenticated & Unencrypted**: Both the daemon and desktop companion WebSocket servers are plain HTTP/WS. Expose
+  them on `0.0.0.0` only on secure, trusted private local networks.
+- **Android Network Security**: Cleartext `ws://` traffic is permitted via `network_security_config.xml`.
+- **Android Permissions**: On Android 14+ (SDK 34–37), ensure local network permissions are allowed when connecting to
+  desktop over LAN.
+- **Emulator Tip**: When testing on the Android Emulator, use `10.0.2.2` to access the host machine's `127.0.0.1`.
+
+---
+
+## Build Targets
 
 ```sh
+# Build shared WebSocket module
+./gradlew :data:websocket:build
+
+# Compile Desktop target
 ./gradlew :desktopApp:compileKotlin
+
+# Assemble Android debug APKs
+./gradlew :androidApp:assembleDebug
+./gradlew :android-companion:assembleDebug
 ```
 
-The shared domain, data, combat-log, agent, and presentation modules use Kotlin
-Multiplatform with a configured JVM target. The desktop app uses Ktor CIO for
-WebSocket transport. Room looks up metadata by indexed primary key; SQLite does
-not guarantee strict O (1) lookup. Client test tasks are intentionally not run
-unless explicitly requested.
+> **Note**: Per workspace development guidelines, do not invoke Gradle test tasks unless specifically requested.

@@ -1,114 +1,183 @@
 # WoW Telemetry System Guide
 
-## System overview
+This is the root architectural and development guide for the **WoW Telemetry** ecosystem. All AI agents working in this repository must follow the principles, boundaries, and validation rules specified here.
 
-This workspace contains two independent services that work together:
+---
 
-- `daemon/` is a Rust sidecar. It tails the WoW combat log, recognizes and parses CLEU records, and publishes events over WebSockets (Protobuf by default, JSON with `--format json`).
-- `client/` is a Kotlin Multiplatform app. It receives the stream and owns client-side state, persistence, analysis, and presentation.
+## 1. System Overview & Core Architecture
 
-Keep raw file I/O and low-level parsing in the daemon. Keep application state, metadata, deterministic analysis, and presentation in the client. Neither service should depend on the other's implementation; the WebSocket JSON contract is their boundary.
+WoW Telemetry is an out-of-process telemetry and companion ecosystem for World of Warcraft combat logs. It is designed to provide real-time battle awareness, retrospective analysis, and mobile voice announcements without interfering with the game client.
 
-Design pillars:
-
-- Never add in-game Lua hooks or interfere with the game process.
-- Keep high-frequency parsing and transport efficient. Avoid allocations on hot paths where practical, and measure before adding complexity.
-- Keep rule outcomes deterministic and separate from any generated wording. Never use an LLM to infer facts or decide combat rules.
-- Describe implemented behavior accurately. Treat planned capabilities as plans, not existing features.
-
-## Rust daemon (`daemon/`)
-
-### Responsibilities
-
-- Tail `WoWCombatLog.txt` as an out-of-process sidecar.
-- Scan byte-oriented log records with `memchr` and parse recognized combat-log events.
-- Preserve event fields and publish each recognized event as one Protobuf binary frame (or JSON text frame with `--format json`) to connected WebSocket clients. Also write JSON lines to stdout.
-- Keep daemon state and parsing independent from client storage and presentation.
-
-### Constraints
-
-- Keep the daemon's memory footprint and latency low. Preserve bounded channels and queues unless a measured requirement justifies changing them.
-- Avoid heap allocations in byte scanning and field extraction when practical. Current parsing uses a `Vec` for fields and allocates for escaped quotes; serialization also allocates. Do not describe the current path as allocation-free.
-- Keep parsing tolerant of quoted CSV fields and combat-log format variation. Preserve unrecognized or event-specific fields rather than silently discarding data.
-- Return or report errors explicitly. Use standard Rust error types for local errors; use `thiserror` for reusable domain errors or `anyhow` at an application boundary when appropriate. Do not add dependencies without need.
-- Bind to localhost by default. LAN binding is unauthenticated and unencrypted; document this limitation when changing network behavior.
-
-## Kotlin Multiplatform client (`client/`)
-
-### Responsibilities
-
-- Consume the daemon's WebSocket event stream without data loss.
-- Own client-side metadata, persistence, deterministic analysis, and user-facing state.
-- Keep lookup and analysis work efficient; use indexed local queries for ID lookups.
-- Present information without changing the underlying event facts.
-
-### Constraints
-
-- Current client config has domain and data KMP modules plus a Desktop/JVM presentation app. Domain models and Room spell/NPC metadata schema exist; metadata import and encounter analysis do not.
-- Keep JDK-only APIs in `desktopApp` or a JVM source set, not `commonMain`.
-- Use coroutines and structured concurrency for asynchronous work. Keep blocking I/O off the UI thread; use the appropriate I/O dispatcher for blocking operations.
-- Expose UI state reactively. Do not block the main thread.
-- The client has Room tables `Spell`, `SpellName`, and `Creature` with primary-key ID lookups. Include exported schema and migrations when changing them.
-- Preserve transport messages losslessly. Parse event JSON only when a client feature needs its fields.
-- The default endpoint is `ws://127.0.0.1:8765`. Support `--ws-url` and `WOW_TELEMETRY_WS_URL`, with the command-line option taking precedence.
-- LAN use requires binding the daemon to a reachable interface, typically `0.0.0.0:8765`, and using the daemon host's LAN IP in the client. The current listener has no authentication or encryption; use only on trusted networks.
-
-## Data contract and WebSocket protocol
-
-The daemon sends one frame for each recognized combat-log event: Protobuf binary by default (`daemon/proto/wow_telemetry.proto`, `Envelope{seq, event|control}`, `protocol_version` in `Hello`, seq 0 for unsequenced frames), or JSON text with `--format json`. Clients detect the format by frame type and may send commands as JSON text or binary `Command`. The JSON serialized shape is:
-
-```json
-{
-  "timestamp": "10/28 15:04:05.123",
-  "event": {
-    "type": "SPELL_DAMAGE",
-    "data": {
-      "header": {
-        "source_guid": "Player-1",
-        "source_name": "Mage",
-        "source_flags": 1297,
-        "source_raid_flags": 0,
-        "dest_guid": "Creature-2",
-        "dest_name": "Target",
-        "dest_flags": 16,
-        "dest_raid_flags": 0
-      },
-      "spell": {
-        "spell_id": "1234",
-        "spell_name": "Fireball",
-        "spell_school": 4
-      },
-      "base_amount": 250
-    }
-  },
-  "fields": ["Player-1", "Mage", "0x511", "0", "Creature-2", "Target", "0x10", "0", "1234", "Fireball"]
-}
+```
+                      World of Warcraft
+                             │
+                             ▼ (WoW writes text)
+                     WoWCombatLog.txt
+                             │
+                             ▼ (memchr byte scanning)
+               ┌───────────────────────────┐
+               │  daemon/ (Rust Sidecar)   │
+               │  • Non-intrusive tailing  │
+               │  • 64 typed CLEU events   │
+               │  • Monotonic seq & replay │
+               └─────────────┬─────────────┘
+                             │
+                             │ WebSocket Stream
+                             │ (Protobuf binary default / JSON text)
+                             │
+                             ▼
+               ┌───────────────────────────┐
+               │  client/ (Kotlin Multiplatform)
+               │  • :data:websocket (eager backoff reconnect)
+               │  • :combat-log (deterministic rules & math)
+               │  • :agent (Koog + Ollama narration)
+               │  • :data:local (Room DBs & .wowlog storage)
+               │  • :presentation (Compose UI & Nav3)
+               │  • :desktopApp (JVM desktop client)
+               │  • :androidApp (full mobile client)
+               └─────────────┬─────────────┘
+                             │
+                             │ LAN WebSocket Broadcast (Port 8766)
+                             │ (CompanionMessage JSON)
+                             │
+                             ▼
+               ┌───────────────────────────┐
+               │    :android-companion     │
+               │  • Android TTS voice alerts
+               │  • Hands-free audio callouts
+               │  • STT player voice commands
+               └───────────────────────────┘
 ```
 
-- `timestamp` and `event.type` are strings. `event.data` is a typed object specific to `event.type`; models share `header`, `spell`, and optional `advanced_block` structures where applicable.
-- `fields` is an ordered array of strings or `null`; `"nil"` input fields become `null`. It preserves raw event data losslessly alongside the typed event.
-- IDs, including spell, encounter, map, and GUID values, remain strings at the boundary. Do not assume every combat-log ID fits a numeric type or discard the original `fields`.
-- `timestamp` is the original timestamp from the combat log, not a synchronized UTC timestamp or a daemon-generated clock value.
-- Every frame (events and control messages) carries a monotonic `"seq"` number added by the daemon. A new connection first receives `{"control":"HELLO","epoch":E,"last_seq":N}`; `epoch` changes on each daemon restart.
-- Control messages (`{"control":...}`): `HELLO`, `LOG_CAUGHT_UP` (end of an available batch; the client flushes its batch on it), `LOG_CLEARED`, `REPLAY_GAP` (`reason`: `EPOCH_CHANGED`, `INVALID_RESUME`, `BUFFER_EVICTED`), and `CLEAR_LOG_RESULT`.
-- Client commands: `{"command":"RESUME","epoch":E,"from_seq":N}` replays frames after `N` from the daemon's 10 MB in-memory ring buffer; `{"command":"CLEAR_LOG"}` truncates the combat-log file and empties that buffer. The client deduplicates by `seq`. A daemon restart cannot be replayed.
-- Encounter and combat signals arrive as ordinary events, such as `ENCOUNTER_START`, `ENCOUNTER_END`, `PLAYER_REGEN_DISABLED`, and `PLAYER_REGEN_ENABLED`. The current protocol has no separate phase-trigger or entity-template fields.
+### Core Design Pillars
+1. **Never touch the game**: Zero code injection, zero memory scanning, zero in-game Lua hooks, and zero network packet sniffing. We read only the plain text `WoWCombatLog.txt` written by the game engine.
+2. **Strict service boundary**:
+   - `daemon/` owns raw file I/O, byte scanning, CSV tokenization, monotonic sequencing, replay buffer, and WebSocket transport.
+   - `client/` owns application state, metadata lookups, deterministic combat analysis, session storage, LLM narration, and UI presentation.
+   - Neither service depends on the internal implementation of the other; the WebSocket protocol is their sole boundary.
+3. **Deterministic analysis**: All combat calculations (damage, healing, absorbs, interrupts, deaths, timings, wipes/kills) are computed strictly by deterministic Kotlin code. **Never use an LLM to decide rules, infer facts, or calculate numbers.**
+4. **LLM role & guardrails**: Local LLMs (Ollama via Koog) phrase already-computed numbers into natural language battle commentary. Prompts enforce that the model cannot invent facts, alter statistics, or hallucinate causes.
+5. **Truthful documentation**: Describe implemented capabilities accurately. Treat roadmap items as plans, never as existing features.
 
-Treat this shape as the current contract, not a promise that all future events have identical fields. When changing serialization, coordinate daemon and client changes and add contract-focused tests. Keep additions backward-compatible when practical; document any breaking change.
+---
 
-## AI development guardrails
+## 2. Service Breakdown & Responsibilities
 
-- Read the scoped guide in `client/` or `daemon/` before changing that service.
-- Keep Rust idiomatic: use clear ownership, explicit error handling, and small focused modules. Do not suppress parse, I/O, or WebSocket failures.
-- Keep Kotlin idiomatic: use structured concurrency, cancellation-aware work, and platform-specific APIs only in platform source sets.
-- Use Koin modules at data and application boundaries. Keep domain interfaces free of Koin dependencies. Keep Koog out of the domain layer.
-- Keep deterministic analysis as ordinary tested code. Never delegate core math or rule logic—including missing-interrupt detection and cooldown tracking—to an LLM.
-- LLMs may phrase already-computed results only. They must not invent events, IDs, timings, causes, or rule outcomes.
-- Preserve the protocol's raw data and test behavior at service boundaries.
+### Rust Daemon (`daemon/`)
+- **Language & Runtime**: Rust (2024 edition), standalone binary.
+- **Responsibilities**:
+  - Tails `WoWCombatLog.txt` in a dedicated background thread.
+  - Byte-oriented parsing using `memchr`/`memchr2` with zero intermediate string allocation on the scanning path.
+  - Emits recognized events as Protobuf binary frames (`wowtelemetry.v1.Envelope`) by default, or JSON text frames with `--format json`.
+  - Maintains a 10 MB in-memory ring buffer (`ReplayBuffer`) for connection resumption.
+  - Assigns a monotonic `seq` to every frame and maintains a session `epoch`.
+  - Handles OS quirks: file rotation detection (Unix inode / Windows creation time), log truncation, and WoW's stale-pointer NUL-byte padding.
+- **Constraints**:
+  - Keep bounded channels (`1024` tailer, `8` commands, `8192` per client).
+  - Explicit error handling: never panic on bad log lines; wrap into `MalformedEvent` or `UnrecognizedEvent`.
+  - Bind to `127.0.0.1:8765` by default. LAN binding (`0.0.0.0`) is unauthenticated and unencrypted.
 
-## Validation
+### Kotlin Multiplatform Client (`client/`)
+- **Language & Runtime**: Kotlin 2.4.21, Jetpack Compose Multiplatform 1.12.2, Android SDK 37, JVM 17+.
+- **Modules**:
+  - **`:desktopApp`**: Desktop JVM application. Runs analysis, Room databases, Koog narration, and hosts the companion broadcast server.
+  - **`:androidApp`**: Full Android client with `ACCESS_LOCAL_NETWORK` permission handling.
+  - **`:android-companion`**: Mobile companion app. Connects to desktop over LAN and provides hands-free Text-To-Speech (TTS) audio callouts.
+  - **`:data:websocket`**: Shared KMP managed WebSocket library (`ManagedWebSocketClient`, `WebSocketConfig`).
+  - **`:data:network`**: Wire Protobuf mappers, JSON decoders, repository implementations.
+  - **`:data:local`**: Room databases (`AppDatabase`, `CharacterProfileDatabase`), DataStore settings, `.wowlog` session store.
+  - **`:combat-log`**: Deterministic metrics engine (`CombatLogAnalyzer`, `CombatEventBatch`, `PetRegistry`).
+  - **`:agent`**: Koog AI narration integration (`CombatEventNarrator`), supporting document retriever.
+  - **`:domain`**: Pure entities, repository interfaces, use cases, companion protocol.
+  - **`:presentation`**: Shared UI, `TelemetryViewModel`, Navigation 3.
+- **Constraints**:
+  - Keep JDK-only APIs in `desktopApp` or `jvmMain`, not `commonMain`.
+  - Use structured coroutines; keep blocking I/O off the main thread.
+  - Expose UI state reactively via `StateFlow`.
 
-- Daemon: run `cargo test` from `daemon/`.
-- Client: do not run client tests unless the user explicitly requests them.
-- For client changes, run `./gradlew :desktopApp:build` from `client/` only when build validation is needed; do not invoke test tasks as part of the build.
-- For protocol changes, validate the serialized payload across the boundary without running client tests unless the user explicitly requests them.
+---
+
+## 3. Data Contract & WebSocket Protocol
+
+### Wire Formats
+1. **Protobuf (Binary frames, default)**:
+   - Schema: `daemon/proto/wow_telemetry.proto`
+   - Top-level message: `Envelope { uint64 seq, oneof body { LogEvent event, Control control } }`
+   - Generated on client via Square Wire in `:data:network`.
+2. **JSON (Text frames, via `--format json`)**:
+   ```json
+   {
+     "seq": 1042,
+     "timestamp": "10/31 00:25:23.412",
+     "event": {
+       "type": "SPELL_DAMAGE",
+       "data": {
+         "header": {
+           "source_guid": "Player-1",
+           "source_name": "Mage",
+           "source_flags": 1297,
+           "source_raid_flags": 0,
+           "dest_guid": "Creature-2",
+           "dest_name": "Target",
+           "dest_flags": 16,
+           "dest_raid_flags": 0
+         },
+         "spell": {
+           "spell_id": "116",
+           "spell_name": "Frostbolt",
+           "spell_school": 16
+         },
+         "base_amount": 15234
+       }
+     },
+     "fields": ["Player-1", "Mage", "0x511", "0", "Creature-2", "Target", "0x10", "0", "116", "Frostbolt", "0x10", "15234"]
+   }
+   ```
+
+### Control Messages (Daemon → Client)
+- `HELLO`: Dispatched upon connect with `epoch` and `last_seq`.
+- `LOG_CAUGHT_UP`: Emitted when the reader reaches EOF for an idle period (delimits event batches).
+- `LOG_CLEARED`: Emitted after log file truncation and replay buffer wipe.
+- `REPLAY_GAP`: Dispatched if requested sequence numbers were evicted or the epoch changed.
+- `CLEAR_LOG_RESULT`: Response to a client `CLEAR_LOG` command.
+
+### Client Commands (Client → Daemon)
+- `RESUME`: Requests replay of frames from `from_seq` for a given `epoch`.
+- `CLEAR_LOG`: Truncates `WoWCombatLog.txt` and wipes the daemon replay buffer.
+
+### Companion Protocol (`CompanionMessage` JSON over LAN)
+- Desktop → Companion: `tts_speak`, `tts_stop`, `encounter_start`, `status_info`
+- Companion → Desktop: `voice_command`, `status_update`
+
+---
+
+## 4. Development & AI Guardrails
+
+1. **Read scoped guides first**: Always read `daemon/AGENTS.md` before modifying `daemon/`, and `client/AGENTS.md` before modifying `client/`.
+2. **Preserve idiomatic patterns**:
+   - Rust: explicit error handling with `thiserror`, clear ownership, bounded channels, no panics on hot paths.
+   - Kotlin: structured concurrency, multiplatform separation, Koin modules at boundaries, reactive StateFlows.
+3. **Spec-driven artifacts**: Never manually edit generated files (`proto_events.rs`, `spec_events.rs`, `typed_events.rs`, `ProtoCombatLogEventMapper.kt`). Edit `daemon/resources/combat-log-spec.yml` and run `python3 daemon/scripts/generate_combat_log_artifacts.py`.
+4. **Network security**: All listeners (daemon WS and desktop companion WS) are unauthenticated. Keep them bound to `127.0.0.1` by default and document security implications when binding to `0.0.0.0`.
+
+---
+
+## 5. Validation Rules
+
+- **Daemon Validation**:
+  - Run all unit and integration tests from `daemon/`:
+    ```sh
+    cargo test
+    ```
+  - Verify formatting, clippy, and code generator freshness:
+    ```sh
+    cargo fmt --check
+    cargo clippy --all-targets -- -D warnings
+    python3 daemon/scripts/generate_combat_log_artifacts.py --check
+    ```
+- **Client Validation**:
+  - **Do NOT run client test tasks** unless the user explicitly requests them.
+  - When build validation is needed, compile desktop JVM bytecode only:
+    ```sh
+    cd client && ./gradlew :desktopApp:compileKotlin
+    ```
