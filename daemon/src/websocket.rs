@@ -155,9 +155,7 @@ impl WebSocketServer {
     }
 
     pub fn has_clients(&self) -> bool {
-        self.clients
-            .lock()
-            .is_ok_and(|clients| !clients.is_empty())
+        self.clients.lock().is_ok_and(|clients| !clients.is_empty())
     }
 
     pub fn client_count(&self) -> usize {

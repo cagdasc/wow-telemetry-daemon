@@ -14,9 +14,8 @@ use crate::websocket::WebSocketServer;
 
 pub fn run_pipeline(config: Config) -> Result<(), Box<dyn Error>> {
     if !config.tail {
-        fs::metadata(&config.path).map_err(|err| {
-            format!("cannot open combat log {}: {err}", config.path.display())
-        })?;
+        fs::metadata(&config.path)
+            .map_err(|err| format!("cannot open combat log {}: {err}", config.path.display()))?;
     }
 
     let (control_sender, control_receiver) = mpsc::sync_channel(8);

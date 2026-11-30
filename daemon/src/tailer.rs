@@ -86,25 +86,24 @@ fn tail_loop(
             }
         }
 
-        if tail
-            && let Some(path_metadata) = metadata_if_available(path)? {
-                let open_metadata = reader.get_ref().metadata()?;
-                if file_was_replaced(&open_metadata, &path_metadata)
-                    || reader.stream_position()? > open_metadata.len()
-                {
-                    // The replacement may vanish again before it can be opened; retry on the next pass.
-                    match File::open(path) {
-                        Ok(file) => {
-                            reader = BufReader::new(file);
-                            pending.clear();
-                            caught_up = false;
-                            continue;
-                        }
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                        Err(error) => return Err(error),
+        if tail && let Some(path_metadata) = metadata_if_available(path)? {
+            let open_metadata = reader.get_ref().metadata()?;
+            if file_was_replaced(&open_metadata, &path_metadata)
+                || reader.stream_position()? > open_metadata.len()
+            {
+                // The replacement may vanish again before it can be opened; retry on the next pass.
+                match File::open(path) {
+                    Ok(file) => {
+                        reader = BufReader::new(file);
+                        pending.clear();
+                        caught_up = false;
+                        continue;
                     }
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error),
                 }
             }
+        }
 
         if !caught_up {
             sender
@@ -215,7 +214,8 @@ mod tests {
         let (sender, receiver) = mpsc::sync_channel(4);
         let tail_path = path.clone();
         let (_, commands) = mpsc::sync_channel(4);
-        let tail_thread = thread::spawn(move || tail_file(tail_path, sender, commands, false, true));
+        let tail_thread =
+            thread::spawn(move || tail_file(tail_path, sender, commands, false, true));
 
         assert_eq!(receive_line(&receiver), b"existing event\n",);
 
@@ -235,7 +235,8 @@ mod tests {
         let (sender, receiver) = mpsc::sync_channel(4);
         let tail_path = path.clone();
         let (_, commands) = mpsc::sync_channel(4);
-        let tail_thread = thread::spawn(move || tail_file(tail_path, sender, commands, false, true));
+        let tail_thread =
+            thread::spawn(move || tail_file(tail_path, sender, commands, false, true));
 
         assert!(matches!(
             receiver.recv_timeout(Duration::from_millis(100)),
@@ -258,7 +259,8 @@ mod tests {
         let (sender, receiver) = mpsc::sync_channel(4);
         let tail_path = path.clone();
         let (_, commands) = mpsc::sync_channel(4);
-        let tail_thread = thread::spawn(move || tail_file(tail_path, sender, commands, false, true));
+        let tail_thread =
+            thread::spawn(move || tail_file(tail_path, sender, commands, false, true));
 
         receive_caught_up(&receiver);
         assert!(matches!(
@@ -283,7 +285,8 @@ mod tests {
         let (sender, receiver) = mpsc::sync_channel(4);
         let tail_path = path.clone();
         let (_, commands) = mpsc::sync_channel(4);
-        let tail_thread = thread::spawn(move || tail_file(tail_path, sender, commands, false, true));
+        let tail_thread =
+            thread::spawn(move || tail_file(tail_path, sender, commands, false, true));
 
         receive_caught_up(&receiver);
         assert!(matches!(
@@ -426,7 +429,8 @@ mod tests {
         let (sender, receiver) = mpsc::sync_channel(4);
         let tail_path = path.clone();
         let (_, commands) = mpsc::sync_channel(4);
-        let tail_thread = thread::spawn(move || tail_file(tail_path, sender, commands, false, false));
+        let tail_thread =
+            thread::spawn(move || tail_file(tail_path, sender, commands, false, false));
 
         assert_eq!(receive_line(&receiver), b"event one\n");
         assert_eq!(receive_line(&receiver), b"event two\n");
@@ -443,10 +447,15 @@ mod tests {
         let (sender, receiver) = mpsc::sync_channel(4);
         let tail_path = path.clone();
         let (_, commands) = mpsc::sync_channel(4);
-        let tail_thread = thread::spawn(move || tail_file(tail_path, sender, commands, false, false));
+        let tail_thread =
+            thread::spawn(move || tail_file(tail_path, sender, commands, false, false));
 
-        let message = receiver.recv_timeout(Duration::from_millis(100)).expect("receive error");
-        assert!(matches!(message, TailMessage::Error(err) if err.kind() == io::ErrorKind::NotFound));
+        let message = receiver
+            .recv_timeout(Duration::from_millis(100))
+            .expect("receive error");
+        assert!(
+            matches!(message, TailMessage::Error(err) if err.kind() == io::ErrorKind::NotFound)
+        );
         tail_thread.join().expect("join tailer thread");
     }
 }
