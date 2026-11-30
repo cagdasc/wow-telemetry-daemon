@@ -77,8 +77,8 @@ class CompanionServerControllerImpl : CompanionServerController {
         _status.value = CompanionServerStatus(isRunning = false)
     }
 
-    override fun sendTextToCompanion(text: String) {
-        val msg = CompanionMessage.TtsSpeak(text = text)
+    override fun sendTextToCompanion(text: String, ttsText: String?) {
+        val msg = CompanionMessage.TtsSpeak(text = text, ttsText = ttsText)
         sendMessageToCompanions(msg)
     }
 

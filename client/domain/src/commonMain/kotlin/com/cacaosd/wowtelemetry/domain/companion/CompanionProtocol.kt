@@ -31,14 +31,18 @@ sealed interface CompanionMessage {
 
     /**
      * Incoming to Android companion <- Desktop App.
-     * Spoken summary payload to be spoken via TTS.
+     * Spoken summary payload to be spoken via TTS and displayed in UI.
+     * [text] is the full text displayed in the UI.
+     * [ttsText] is an optional short summary spoken via TTS (falls back to [text] if null).
      */
     @Serializable
     @SerialName("tts_speak")
     data class TtsSpeak(
         val text: String,
+        val ttsText: String? = null,
         val priority: String? = null,
         val utteranceId: String? = null,
+        val timestamp: Long = System.currentTimeMillis(),
     ) : CompanionMessage
 
     /**

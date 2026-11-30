@@ -115,7 +115,7 @@ class CompanionSpeechEngine(
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
-                        TODO("Not yet implemented")
+                        _voiceState.value = CompanionVoiceState.ERROR
                     }
 
                     override fun onError(utteranceId: String?, errorCode: Int) {

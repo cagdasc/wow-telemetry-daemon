@@ -796,8 +796,8 @@ class TelemetryViewModel(
         companionServerController.stop()
     }
 
-    fun sendTextToCompanion(text: String) {
-        companionServerController.sendTextToCompanion(text)
+    fun sendTextToCompanion(text: String, ttsText: String? = null) {
+        companionServerController.sendTextToCompanion(text, ttsText)
     }
 
     private fun publishAnalyzedEvents(count: Long = analyzer.eventCount) {

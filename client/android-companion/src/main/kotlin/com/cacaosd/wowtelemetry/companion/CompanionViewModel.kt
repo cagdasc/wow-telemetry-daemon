@@ -14,17 +14,43 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import java.util.UUID
+
+enum class MessageSender {
+    USER,
+    ASSISTANT,
+    SYSTEM,
+}
+
+data class CompanionChatMessage(
+    val id: String = UUID.randomUUID().toString(),
+    val sender: MessageSender,
+    val fullText: String,
+    val ttsSummary: String? = null,
+    val timestamp: Long = System.currentTimeMillis(),
+    val isExpanded: Boolean = false,
+) {
+    /** Messages longer than 140 characters or with a distinct short summary are collapsible. */
+    val isCollapsible: Boolean
+        get() = fullText.length > 140 || (!ttsSummary.isNullOrBlank() && ttsSummary != fullText)
+}
 
 data class CompanionUiState(
     val connectionStatus: CompanionConnectionStatus = CompanionConnectionStatus.DISCONNECTED,
     val voiceState: CompanionVoiceState = CompanionVoiceState.IDLE,
     val host: String = "10.0.2.2",
     val port: Int = 8766,
-    val lastTranscribedCommand: String? = null,
-    val lastSpokenSummary: String? = null,
+    val messages: List<CompanionChatMessage> = emptyList(),
     val partialTranscript: String = "",
     val errorMessage: String? = null,
-)
+    val isConnectionConfigExpanded: Boolean = false,
+) {
+    val lastTranscribedCommand: String?
+        get() = messages.lastOrNull { it.sender == MessageSender.USER }?.fullText
+
+    val lastSpokenSummary: String?
+        get() = messages.lastOrNull { it.sender == MessageSender.ASSISTANT }?.let { it.ttsSummary ?: it.fullText }
+}
 
 class CompanionViewModel(context: Context) : ViewModel() {
 
@@ -46,7 +72,12 @@ class CompanionViewModel(context: Context) : ViewModel() {
     init {
         webSocketClient.connectionStatus
             .onEach { status ->
-                _uiState.update { it.copy(connectionStatus = status) }
+                _uiState.update {
+                    it.copy(
+                        connectionStatus = status,
+                        isConnectionConfigExpanded = if (status == CompanionConnectionStatus.CONNECTED) false else it.isConnectionConfigExpanded
+                    )
+                }
             }
             .launchIn(viewModelScope)
 
@@ -77,6 +108,10 @@ class CompanionViewModel(context: Context) : ViewModel() {
         _uiState.update { it.copy(port = port) }
     }
 
+    fun toggleConnectionConfig() {
+        _uiState.update { it.copy(isConnectionConfigExpanded = !it.isConnectionConfigExpanded) }
+    }
+
     fun connect() {
         val current = _uiState.value
         webSocketClient.connect(current.host, current.port)
@@ -103,10 +138,33 @@ class CompanionViewModel(context: Context) : ViewModel() {
         _uiState.update { it.copy(errorMessage = null) }
     }
 
+    fun clearMessages() {
+        _uiState.update { it.copy(messages = emptyList()) }
+    }
+
+    fun toggleMessageExpansion(messageId: String) {
+        _uiState.update { state ->
+            state.copy(
+                messages = state.messages.map { msg ->
+                    if (msg.id == messageId) msg.copy(isExpanded = !msg.isExpanded) else msg
+                }
+            )
+        }
+    }
+
+    fun replayMessage(message: CompanionChatMessage) {
+        val speechText = message.ttsSummary ?: message.fullText
+        speechEngine.speak(speechText, "replay-${message.id}-${System.currentTimeMillis()}")
+    }
+
     private fun handleFinalTranscript(transcript: String) {
+        val userMessage = CompanionChatMessage(
+            sender = MessageSender.USER,
+            fullText = transcript,
+        )
         _uiState.update {
             it.copy(
-                lastTranscribedCommand = transcript,
+                messages = it.messages + userMessage,
                 partialTranscript = ""
             )
         }
@@ -116,11 +174,33 @@ class CompanionViewModel(context: Context) : ViewModel() {
     private fun handleIncomingMessage(message: CompanionMessage) {
         when (message) {
             is CompanionMessage.TtsSpeak -> {
-                _uiState.update { it.copy(lastSpokenSummary = message.text) }
-                speechEngine.speak(message.text, message.utteranceId ?: System.currentTimeMillis().toString())
+                val assistantMessage = CompanionChatMessage(
+                    sender = MessageSender.ASSISTANT,
+                    fullText = message.text,
+                    ttsSummary = message.ttsText,
+                    timestamp = message.timestamp,
+                    isExpanded = false,
+                )
+                _uiState.update {
+                    it.copy(messages = it.messages + assistantMessage)
+                }
+                val spokenText = message.ttsText ?: message.text
+                speechEngine.speak(spokenText, message.utteranceId ?: System.currentTimeMillis().toString())
             }
 
-            is CompanionMessage.TtsStop, is CompanionMessage.EncounterStart -> {
+            is CompanionMessage.EncounterStart -> {
+                val encounterName = message.encounterName ?: "Encounter"
+                val systemMessage = CompanionChatMessage(
+                    sender = MessageSender.SYSTEM,
+                    fullText = "⚔️ Encounter Started: $encounterName",
+                )
+                _uiState.update {
+                    it.copy(messages = it.messages + systemMessage)
+                }
+                speechEngine.stopTts()
+            }
+
+            is CompanionMessage.TtsStop -> {
                 speechEngine.stopTts()
             }
 

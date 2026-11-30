@@ -14,7 +14,7 @@ interface CompanionServerController {
     val status: StateFlow<CompanionServerStatus>
     fun start(port: Int = 8766, onVoiceCommand: (String) -> Unit)
     fun stop()
-    fun sendTextToCompanion(text: String)
+    fun sendTextToCompanion(text: String, ttsText: String? = null)
     fun sendStopToCompanion()
 }
 
@@ -24,6 +24,6 @@ class NoOpCompanionServerController : CompanionServerController {
 
     override fun start(port: Int, onVoiceCommand: (String) -> Unit) {}
     override fun stop() {}
-    override fun sendTextToCompanion(text: String) {}
+    override fun sendTextToCompanion(text: String, ttsText: String?) {}
     override fun sendStopToCompanion() {}
 }

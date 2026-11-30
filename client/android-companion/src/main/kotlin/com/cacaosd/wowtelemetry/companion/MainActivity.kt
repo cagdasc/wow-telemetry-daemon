@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
@@ -15,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.cacaosd.wowtelemetry.companion.theme.ChronicleTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -40,6 +42,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
         // Keep screen awake while foreground companion screen is active
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -55,19 +58,27 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.uiState.collectAsState()
 
-            CompanionScreen(
-                state = state,
-                hasAudioPermission = hasAudioPermission,
-                onRequestPermission = {
-                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                },
-                onUpdateHost = viewModel::updateHost,
-                onUpdatePort = viewModel::updatePort,
-                onConnect = viewModel::connect,
-                onDisconnect = viewModel::disconnect,
-                onStartListening = viewModel::startListening,
-                onStopListening = viewModel::stopListening,
-            )
+            ChronicleTheme {
+                CompanionScreen(
+                    state = state,
+                    hasAudioPermission = hasAudioPermission,
+                    onRequestPermission = {
+                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    onUpdateHost = viewModel::updateHost,
+                    onUpdatePort = viewModel::updatePort,
+                    onToggleConnectionConfig = viewModel::toggleConnectionConfig,
+                    onConnect = viewModel::connect,
+                    onDisconnect = viewModel::disconnect,
+                    onStartListening = viewModel::startListening,
+                    onStopListening = viewModel::stopListening,
+                    onStopSpeaking = viewModel::stopSpeaking,
+                    onToggleExpansion = viewModel::toggleMessageExpansion,
+                    onReplayMessage = viewModel::replayMessage,
+                    onClearMessages = viewModel::clearMessages,
+                    onDismissError = viewModel::clearError,
+                )
+            }
         }
     }
 
