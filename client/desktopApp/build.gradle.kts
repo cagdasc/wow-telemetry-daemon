@@ -11,6 +11,7 @@ dependencies {
     implementation(project(":domain"))
     implementation(project(":presentation"))
     implementation(project(":data"))
+    runtimeOnly(libs.slf4j.simple)
 
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.server.core)

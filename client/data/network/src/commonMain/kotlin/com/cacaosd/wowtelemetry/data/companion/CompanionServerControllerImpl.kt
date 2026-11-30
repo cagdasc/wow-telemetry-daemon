@@ -3,6 +3,7 @@ package com.cacaosd.wowtelemetry.data.companion
 import com.cacaosd.wowtelemetry.domain.companion.CompanionMessage
 import com.cacaosd.wowtelemetry.domain.companion.CompanionServerController
 import com.cacaosd.wowtelemetry.domain.companion.CompanionServerStatus
+import com.cacaosd.wowtelemetry.domain.logging.logClientError
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.cio.CIOApplicationEngine
@@ -54,6 +55,8 @@ class CompanionServerControllerImpl : CompanionServerController {
                                     runCatching {
                                         val msg = json.decodeFromString<CompanionMessage>(text)
                                         handleIncomingMessage(msg)
+                                    }.onFailure { error ->
+                                        logClientError("Could not process companion message", error)
                                     }
                                 }
                             }
@@ -66,6 +69,7 @@ class CompanionServerControllerImpl : CompanionServerController {
             }.start(wait = false)
             _status.value = CompanionServerStatus(isRunning = true, port = port, connectedClients = sessions.size)
         } catch (e: Exception) {
+            logClientError("Could not start companion server", e)
             _status.value = CompanionServerStatus(isRunning = false, port = port, error = e.message)
         }
     }
@@ -92,6 +96,7 @@ class CompanionServerControllerImpl : CompanionServerController {
         scope.launch {
             sessions.forEach { session ->
                 runCatching { session.send(jsonText) }
+                    .onFailure { error -> logClientError("Could not send companion message", error) }
             }
         }
     }

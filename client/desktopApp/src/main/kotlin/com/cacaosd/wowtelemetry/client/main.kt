@@ -17,6 +17,7 @@ import com.cacaosd.wowtelemetry.client.filechooser.chooseLogFile
 import com.cacaosd.wowtelemetry.client.filechooser.chooseSessionFile
 import com.cacaosd.wowtelemetry.data.database.AppDatabase
 import com.cacaosd.wowtelemetry.data.database.CharacterProfileDatabase
+import com.cacaosd.wowtelemetry.domain.logging.logClientError
 import io.ktor.client.HttpClient
 import org.koin.compose.KoinApplication
 import org.koin.compose.LocalKoinApplication
@@ -73,9 +74,9 @@ private fun shutdown(
     profileDatabase: CharacterProfileDatabase,
     koin: Koin,
 ) {
-    runCatching { viewModelStore.clear() }
-    runCatching { httpClient.close() }
-    runCatching { database.close() }
-    runCatching { profileDatabase.close() }
-    runCatching { koin.close() }
+    runCatching { viewModelStore.clear() }.onFailure { logClientError("Could not clear view models", it) }
+    runCatching { httpClient.close() }.onFailure { logClientError("Could not close HTTP client", it) }
+    runCatching { database.close() }.onFailure { logClientError("Could not close app database", it) }
+    runCatching { profileDatabase.close() }.onFailure { logClientError("Could not close profile database", it) }
+    runCatching { koin.close() }.onFailure { logClientError("Could not close dependency container", it) }
 }

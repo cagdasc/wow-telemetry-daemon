@@ -21,6 +21,7 @@ import com.cacaosd.wowtelemetry.domain.ProcessCombatEventUseCase
 import com.cacaosd.wowtelemetry.domain.companion.CompanionServerController
 import com.cacaosd.wowtelemetry.domain.companion.CompanionServerStatus
 import com.cacaosd.wowtelemetry.domain.companion.NoOpCompanionServerController
+import com.cacaosd.wowtelemetry.domain.logging.logClientError
 import com.cacaosd.wowtelemetry.domain.ollama.LocalModel
 import com.cacaosd.wowtelemetry.domain.ollama.OllamaModelRepository
 import com.cacaosd.wowtelemetry.domain.preferences.BatchFlushStrategy
@@ -258,6 +259,7 @@ class TelemetryViewModel(
                         } catch (error: CancellationException) {
                             throw error
                         } catch (error: Exception) {
+                            logClientError("Could not get Ollama model context length", error)
                             null
                         }
                         _uiState.update { state ->
@@ -270,6 +272,7 @@ class TelemetryViewModel(
             } catch (error: CancellationException) {
                 if (!viewModelScope.isActive) throw error
             } catch (error: Exception) {
+                logClientError("Could not generate combat narration", error)
                 if (generation == chatGeneration) {
                     _uiState.update {
                         val message = error.message ?: "Could not reach the local Ollama service."
@@ -357,6 +360,7 @@ class TelemetryViewModel(
                 if (error is CancellationException) {
                     ensureActive()
                 }
+                logClientError("Could not load character profile", error)
                 _uiState.update {
                     it.copy(
                         profileError = error.message ?: "Could not load the saved character profile."
@@ -370,6 +374,7 @@ class TelemetryViewModel(
                 if (error is CancellationException) {
                     ensureActive()
                 }
+                logClientError("Could not load narration settings", error)
                 _uiState.update {
                     it.copy(
                         settingsError = error.message ?: "Could not load narration settings."
@@ -672,6 +677,7 @@ class TelemetryViewModel(
     }
 
     private fun reportSessionError(error: Exception) {
+        logClientError("Session operation failed", error)
         _uiState.update {
             it.copy(
                 sessionMessage = error.message ?: "Session operation failed.",
@@ -710,6 +716,7 @@ class TelemetryViewModel(
                 if (error is CancellationException) {
                     ensureActive()
                 }
+                logClientError("Could not clear daemon backlog", error)
                 _uiState.update {
                     it.copy(
                         isClearingDaemonBacklog = false,
@@ -820,6 +827,7 @@ class TelemetryViewModel(
                 if (error is CancellationException) {
                     ensureActive()
                 }
+                logClientError("Could not save narration settings", error)
                 _uiState.update {
                     it.copy(settingsError = error.message ?: "Could not save narration settings.")
                 }
@@ -840,6 +848,7 @@ class TelemetryViewModel(
                 _uiState.update { it.copy(runningModels = running) }
             } catch (error: Exception) {
                 if (error is CancellationException) ensureActive()
+                logClientError("Could not refresh running Ollama models", error)
             }
         }
     }
@@ -851,9 +860,13 @@ class TelemetryViewModel(
         }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val settings = runCatching { narrationSettingsRepository.load() }.getOrNull()
+                val settings = runCatching { narrationSettingsRepository.load() }
+                    .onFailure { logClientError("Could not load narration settings", it) }
+                    .getOrNull()
                 val models = ollamaModelRepository.discoverModels()
-                val running = runCatching { ollamaModelRepository.listRunningModels() }.getOrDefault(emptyList())
+                val running = runCatching { ollamaModelRepository.listRunningModels() }
+                    .onFailure { logClientError("Could not refresh running Ollama models", it) }
+                    .getOrDefault(emptyList())
                 _uiState.update {
                     it.copy(
                         narrationSettings = settings ?: it.narrationSettings,
@@ -866,6 +879,7 @@ class TelemetryViewModel(
                 if (error is CancellationException) {
                     ensureActive()
                 }
+                logClientError("Could not discover Ollama models", error)
                 _uiState.update {
                     it.copy(
                         isDiscoveringOllamaModels = false,
@@ -882,10 +896,13 @@ class TelemetryViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 ollamaModelRepository.preloadModel(modelName)
-                val running = runCatching { ollamaModelRepository.listRunningModels() }.getOrDefault(emptyList())
+                val running = runCatching { ollamaModelRepository.listRunningModels() }
+                    .onFailure { logClientError("Could not refresh running Ollama models", it) }
+                    .getOrDefault(emptyList())
                 _uiState.update { it.copy(isPreloadingModel = false, runningModels = running) }
             } catch (error: Exception) {
                 if (error is CancellationException) ensureActive()
+                logClientError("Could not preload Ollama model", error)
                 _uiState.update {
                     it.copy(
                         isPreloadingModel = false,
@@ -902,10 +919,13 @@ class TelemetryViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 ollamaModelRepository.offloadModel(modelName)
-                val running = runCatching { ollamaModelRepository.listRunningModels() }.getOrDefault(emptyList())
+                val running = runCatching { ollamaModelRepository.listRunningModels() }
+                    .onFailure { logClientError("Could not refresh running Ollama models", it) }
+                    .getOrDefault(emptyList())
                 _uiState.update { it.copy(isOffloadingModel = false, runningModels = running) }
             } catch (error: Exception) {
                 if (error is CancellationException) ensureActive()
+                logClientError("Could not offload Ollama model", error)
                 _uiState.update {
                     it.copy(
                         isOffloadingModel = false,
@@ -939,6 +959,7 @@ class TelemetryViewModel(
                 if (error is CancellationException) {
                     ensureActive()
                 }
+                logClientError("Could not save character profile", error)
                 _uiState.update {
                     it.copy(
                         profileError = error.message ?: "Could not save the character profile."
@@ -954,6 +975,7 @@ class TelemetryViewModel(
                 logAttachmentRepository.addAttachment(pathOrUri, displayName, description)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
+                logClientError("Could not add attachment", error)
             }
         }
     }
