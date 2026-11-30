@@ -339,6 +339,110 @@ mod tests {
     }
 
     #[test]
+    fn protobuf_preserves_multi_value_advanced_power_fields() {
+        let line = b"11/28/2026 22:28:56.7920  SPELL_CAST_SUCCESS,Player-1,Caster,0x512,0,Player-2,Target,0x512,0,85673,Word of Glory,0x2,Player-1,0000000000000000,951800,951800,3788,646,3104,675,453,0,9|0,4|250000,5|250000,3|37500,-946.76,3118.22,1004,1.9153,334";
+        let bytes = encode_event(7, log_event(parse_line(line)));
+        let envelope = pb::Envelope::decode(bytes.as_slice()).unwrap();
+        let Some(pb::envelope::Body::Event(event)) = envelope.body else {
+            panic!("expected event body");
+        };
+        assert_eq!(event.fields[22], "4|250000");
+        let Some(pb::log_event::Data::SpellCastSuccess(cast)) = event.data else {
+            panic!("expected SPELL_CAST_SUCCESS");
+        };
+        let block = cast.advanced_block.unwrap();
+        for (scalar, values, expected) in [
+            (block.power_type, block.power_type_values, [9, 0]),
+            (block.current_power, block.current_power_values, [4, 250000]),
+            (block.max_power, block.max_power_values, [5, 250000]),
+            (block.power_cost, block.power_cost_values, [3, 37500]),
+        ] {
+            assert_eq!(scalar, None);
+            assert_eq!(
+                values
+                    .unwrap()
+                    .values
+                    .into_iter()
+                    .map(|value| value.value)
+                    .collect::<Vec<_>>(),
+                expected.into_iter().map(Some).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn protobuf_party_kill_and_existing_event_tags_are_stable() {
+        let line =
+            b"11/28 22:16:44.787  PARTY_KILL,Player-1,Killer,0x512,0,Creature-2,Target,0x10,0,0";
+        let bytes = encode_event(7, log_event(parse_line(line)));
+        let envelope = pb::Envelope::decode(bytes.as_slice()).unwrap();
+        let Some(pb::envelope::Body::Event(event)) = envelope.body else {
+            panic!("expected event body");
+        };
+        assert_eq!(event.fields[8], "0");
+        let Some(pb::log_event::Data::PartyKill(kill)) = event.data else {
+            panic!("expected PARTY_KILL");
+        };
+        assert_eq!(kill.unknown.as_deref(), Some("0"));
+        let header = kill.header.unwrap();
+        assert_eq!(header.source_guid.as_deref(), Some("Player-1"));
+        assert_eq!(header.dest_guid.as_deref(), Some("Creature-2"));
+
+        for (data, tag) in [
+            (
+                pb::log_event::Data::PlayerRegenDisabled(pb::PlayerRegenDisabled {}),
+                72,
+            ),
+            (
+                pb::log_event::Data::PlayerRegenEnabled(pb::PlayerRegenEnabled {}),
+                73,
+            ),
+            (
+                pb::log_event::Data::UnrecognizedEvent(pb::UnrecognizedEvent::default()),
+                74,
+            ),
+            (
+                pb::log_event::Data::MalformedEvent(pb::MalformedEvent::default()),
+                75,
+            ),
+            (pb::log_event::Data::PartyKill(pb::PartyKill::default()), 76),
+            (
+                pb::log_event::Data::SpellCreate(pb::SpellCreate::default()),
+                77,
+            ),
+        ] {
+            let event = pb::LogEvent {
+                data: Some(data),
+                ..Default::default()
+            };
+            let encoded = event.encode_to_vec();
+            let wire_key = u32::from(encoded[0] & 0x7f) | (u32::from(encoded[1]) << 7);
+            assert_eq!(wire_key >> 3, tag);
+        }
+    }
+
+    #[test]
+    fn protobuf_spell_create_preserves_header_and_spell() {
+        let line = b"11/28 22:18:11.3540  SPELL_CREATE,Player-1,Caster,0x512,0x80000000,GameObject-2,Demonic Circle: Summon,0x4228,0x80000000,48018,Demonic Circle,0x20";
+        let envelope =
+            pb::Envelope::decode(encode_event(7, log_event(parse_line(line))).as_slice()).unwrap();
+        let Some(pb::envelope::Body::Event(event)) = envelope.body else {
+            panic!("expected event body");
+        };
+        assert_eq!(event.fields[10], "0x20");
+        let Some(pb::log_event::Data::SpellCreate(create)) = event.data else {
+            panic!("expected SPELL_CREATE");
+        };
+        let header = create.header.unwrap();
+        assert_eq!(header.source_guid.as_deref(), Some("Player-1"));
+        assert_eq!(header.dest_guid.as_deref(), Some("GameObject-2"));
+        assert_eq!(header.dest_flags, Some(0x4228));
+        let spell = create.spell.unwrap();
+        assert_eq!(spell.spell_id.as_deref(), Some("48018"));
+        assert_eq!(spell.spell_school, Some(0x20));
+    }
+
+    #[test]
     fn commands_decode_from_json_and_protobuf() {
         assert_eq!(
             Command::from_json(r#"{"command":"RESUME","epoch":3,"from_seq":9}"#),

@@ -204,6 +204,42 @@
             "integer",
             "null"
           ]
+        },
+        "power_type_values": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer"
+          }
+        },
+        "current_power_values": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer"
+          }
+        },
+        "max_power_values": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer"
+          }
+        },
+        "power_cost_values": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer"
+          }
         }
       },
       "additionalProperties": false
@@ -3997,6 +4033,59 @@
                     "string",
                     "null"
                   ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "data"
+          ],
+          "properties": {
+            "type": {
+              "const": "PARTY_KILL"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "header": {
+                  "$ref": "#/$defs/common_header"
+                },
+                "unknown": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "data"
+          ],
+          "properties": {
+            "type": {
+              "const": "SPELL_CREATE"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "header": {
+                  "$ref": "#/$defs/common_header"
+                },
+                "spell": {
+                  "$ref": "#/$defs/spell_prefix"
                 }
               },
               "additionalProperties": false

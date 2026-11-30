@@ -50,6 +50,10 @@ impl From<typed::AdvancedLoggingBlock> for pb::AdvancedBlock {
             ui_map_id: value.ui_map_id,
             facing: value.facing,
             item_level: value.item_level,
+            power_type_values: value.power_type_values.map(pb::NullableIntList::from),
+            current_power_values: value.current_power_values.map(pb::NullableIntList::from),
+            max_power_values: value.max_power_values.map(pb::NullableIntList::from),
+            power_cost_values: value.power_cost_values.map(pb::NullableIntList::from),
         }
     }
 }
@@ -723,6 +727,14 @@ impl From<typed::TypedCombatLogEvent> for pb::log_event::Data {
                     project_id: data.project_id,
                 })
             }
+            typed::TypedCombatLogEvent::PartyKill(data) => Self::PartyKill(pb::PartyKill {
+                header: Some(data.header.into()),
+                unknown: data.unknown,
+            }),
+            typed::TypedCombatLogEvent::SpellCreate(data) => Self::SpellCreate(pb::SpellCreate {
+                header: Some(data.header.into()),
+                spell: Some(data.spell.into()),
+            }),
             typed::TypedCombatLogEvent::PlayerRegenDisabled(_) => {
                 Self::PlayerRegenDisabled(pb::PlayerRegenDisabled {})
             }

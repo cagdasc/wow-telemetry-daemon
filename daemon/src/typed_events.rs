@@ -43,6 +43,14 @@ pub struct AdvancedLoggingBlock {
     pub ui_map_id: Option<String>,
     pub facing: Option<f64>,
     pub item_level: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub power_type_values: Option<Vec<Option<i64>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_power_values: Option<Vec<Option<i64>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_power_values: Option<Vec<Option<i64>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub power_cost_values: Option<Vec<Option<i64>>>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -758,6 +766,18 @@ pub struct CombatLogVersionEventData {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+pub struct PartyKillEventData {
+    pub header: CommonHeader,
+    pub unknown: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SpellCreateEventData {
+    pub header: CommonHeader,
+    pub spell: SpellPrefix,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 pub struct PlayerRegenDisabledEventData {}
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -954,6 +974,10 @@ pub enum TypedCombatLogEvent {
     CombatantInfo(CombatantInfoEventData),
     #[serde(rename = "COMBAT_LOG_VERSION")]
     CombatLogVersion(CombatLogVersionEventData),
+    #[serde(rename = "PARTY_KILL")]
+    PartyKill(PartyKillEventData),
+    #[serde(rename = "SPELL_CREATE")]
+    SpellCreate(SpellCreateEventData),
     #[serde(rename = "PLAYER_REGEN_DISABLED")]
     PlayerRegenDisabled(PlayerRegenDisabledEventData),
     #[serde(rename = "PLAYER_REGEN_ENABLED")]
@@ -1030,6 +1054,8 @@ impl TypedCombatLogEvent {
             Self::WorldMarkerRemoved(_) => "WORLD_MARKER_REMOVED",
             Self::CombatantInfo(_) => "COMBATANT_INFO",
             Self::CombatLogVersion(_) => "COMBAT_LOG_VERSION",
+            Self::PartyKill(_) => "PARTY_KILL",
+            Self::SpellCreate(_) => "SPELL_CREATE",
             Self::PlayerRegenDisabled(_) => "PLAYER_REGEN_DISABLED",
             Self::PlayerRegenEnabled(_) => "PLAYER_REGEN_ENABLED",
             Self::UnrecognizedEvent(_) => "UNRECOGNIZED_EVENT",
@@ -1100,6 +1126,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -1174,6 +1204,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -1248,6 +1282,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -1322,6 +1360,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -1396,6 +1438,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -1470,6 +1516,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -1544,6 +1594,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -1618,6 +1672,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -1692,6 +1750,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -1759,6 +1821,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -1826,6 +1892,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -1893,6 +1963,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -1967,6 +2041,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -2035,6 +2113,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -2103,6 +2185,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -2172,6 +2258,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -2659,6 +2749,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(value) = advanced.remove("advanced_block_power_type") {
@@ -2727,6 +2821,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(value) = advanced.remove("advanced_block_power_type") {
@@ -2795,6 +2893,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(value) = advanced.remove("advanced_block_power_type") {
@@ -2863,6 +2965,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(value) = advanced.remove("advanced_block_power_type") {
@@ -2956,6 +3062,10 @@ pub fn from_decoded(
                     "ui_map_id",
                     "facing",
                     "item_level",
+                    "power_type_values",
+                    "current_power_values",
+                    "max_power_values",
+                    "power_cost_values",
                 ],
             );
             if let Some(unit) = decoded_fields.remove("advanced_block_unit") {
@@ -3451,6 +3561,50 @@ pub fn from_decoded(
                     "project_id",
                 ],
             );
+        }
+        "PARTY_KILL" => {
+            let mut header = Map::new();
+            move_fields(
+                &mut decoded_fields,
+                &mut header,
+                &[
+                    "source_guid",
+                    "source_name",
+                    "source_flags",
+                    "source_raid_flags",
+                    "dest_guid",
+                    "dest_name",
+                    "dest_flags",
+                    "dest_raid_flags",
+                ],
+            );
+            data.insert("header".to_owned(), Value::Object(header));
+            move_fields(&mut decoded_fields, &mut data, &["unknown"]);
+        }
+        "SPELL_CREATE" => {
+            let mut header = Map::new();
+            move_fields(
+                &mut decoded_fields,
+                &mut header,
+                &[
+                    "source_guid",
+                    "source_name",
+                    "source_flags",
+                    "source_raid_flags",
+                    "dest_guid",
+                    "dest_name",
+                    "dest_flags",
+                    "dest_raid_flags",
+                ],
+            );
+            data.insert("header".to_owned(), Value::Object(header));
+            let mut spell = Map::new();
+            move_fields(
+                &mut decoded_fields,
+                &mut spell,
+                &["spell_id", "spell_name", "spell_school"],
+            );
+            data.insert("spell".to_owned(), Value::Object(spell));
         }
         "PLAYER_REGEN_DISABLED" => {}
         "PLAYER_REGEN_ENABLED" => {}

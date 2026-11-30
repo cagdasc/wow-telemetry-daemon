@@ -1,7 +1,9 @@
 use std::borrow::Cow;
 use std::str;
 
-use crate::spec_events::{FieldType, event_fields as spec_event_fields, is_spec_event};
+use crate::spec_events::{
+    FieldType, advanced_multi_value_field, event_fields as spec_event_fields, is_spec_event,
+};
 use crate::typed_events::{
     MalformedEventEventData, TypedCombatLogEvent, UnrecognizedEventEventData, from_decoded,
 };
@@ -365,6 +367,26 @@ fn parsed_fields(event: &str, fields: &[Option<Cow<'_, str>>]) -> Map<String, Va
             decoded.insert(field_name, Value::Null);
             continue;
         };
+        if spec_field.advanced
+            && let Some(name) = advanced_multi_value_field(spec_field.name)
+            && value.contains('|')
+            && let Ok(values) = value
+                .split('|')
+                .map(str::parse::<i64>)
+                .collect::<Result<Vec<_>, _>>()
+        {
+            decoded.insert(
+                name.to_owned(),
+                Value::Array(
+                    values
+                        .into_iter()
+                        .map(|value| Value::Number(value.into()))
+                        .collect(),
+                ),
+            );
+            decoded.insert(field_name, Value::Null);
+            continue;
+        }
         let parsed = if is_identifier_field(spec_field.name) {
             Value::String(value.to_owned())
         } else {
@@ -533,6 +555,37 @@ mod tests {
     }
 
     #[test]
+    fn parses_party_kill_with_and_without_unknown_suffix() {
+        let line = "11/28/2026 22:16:44.7870  PARTY_KILL,Player-1,\"Killer\",0x512,0x80000000,Creature-2,\"Target\",0x10a48,0x80000000";
+        for (suffix, unknown) in [("", Value::Null), (",0", serde_json::json!("0"))] {
+            let input = format!("{line}{suffix}");
+            let event = parse_line(input.as_bytes());
+            assert_eq!(event_name(&event), "PARTY_KILL");
+            let data = event_data(&event);
+            assert_eq!(data["header"]["source_guid"], "Player-1");
+            assert_eq!(data["header"]["dest_guid"], "Creature-2");
+            assert_eq!(data["unknown"], unknown);
+            assert_eq!(event.fields.len(), if suffix.is_empty() { 8 } else { 9 });
+        }
+    }
+
+    #[test]
+    fn parses_spell_create_with_common_header_and_spell() {
+        let line = b"11/28/2026 22:18:11.3540  SPELL_CREATE,Player-1,\"Caster\",0x512,0x80000000,GameObject-2,\"Demonic Circle: Summon\",0x4228,0x80000000,48018,\"Demonic Circle\",0x20";
+        let event = parse_line(line);
+        assert_eq!(event_name(&event), "SPELL_CREATE");
+        let data = event_data(&event);
+        assert_eq!(data["header"]["source_guid"], "Player-1");
+        assert_eq!(data["header"]["dest_guid"], "GameObject-2");
+        assert_eq!(data["header"]["dest_flags"], 0x4228);
+        assert_eq!(data["spell"]["spell_id"], "48018");
+        assert_eq!(data["spell"]["spell_name"], "Demonic Circle");
+        assert_eq!(data["spell"]["spell_school"], 0x20);
+        assert_eq!(event.fields.len(), 11);
+        assert_eq!(event.fields[10].as_deref(), Some("0x20"));
+    }
+
+    #[test]
     fn publishes_malformed_lines_with_reason_and_original_bytes() {
         let line = b"10/28 15:04:05.123  SPELL_DAMAGE,\"unterminated";
         let event = parse_line(line);
@@ -591,6 +644,48 @@ mod tests {
         assert_eq!(event_name(&cast), "SPELL_CAST_SUCCESS");
         assert_eq!(event_data(&cast)["spell"]["spell_id"], "1234");
         assert_eq!(event_data(&cast)["spell"]["spell_name"], "Fireball");
+    }
+
+    #[test]
+    fn parses_pipe_separated_advanced_power_values() {
+        let line = "11/28/2026 22:28:56.7920  SPELL_CAST_SUCCESS,Player-1,\"Cáster\",0x512,0x80000000,Player-2,\"Target\",0x512,0x80000000,85673,\"Word of Glory\",0x2,Player-1,0000000000000000,951800,951800,3788,646,3104,675,453,0,9|0,4|250000,5|250000,3|37500,-946.76,3118.22,1004,1.9153,334";
+        let event = parse_line(line.as_bytes());
+        let data = event_data(&event);
+        assert_eq!(event_name(&event), "SPELL_CAST_SUCCESS");
+        let block = &data["advanced_block"];
+        assert_eq!(block["power_type_values"], serde_json::json!([9, 0]));
+        assert_eq!(
+            block["current_power_values"],
+            serde_json::json!([4, 250000])
+        );
+        assert_eq!(block["max_power_values"], serde_json::json!([5, 250000]));
+        assert_eq!(block["power_cost_values"], serde_json::json!([3, 37500]));
+        assert!(block["power_type"].is_null());
+        assert!(block["current_power"].is_null());
+        assert!(block["max_power"].is_null());
+        assert!(block["power_cost"].is_null());
+        assert_eq!(block["position_x"], -946.76);
+        assert_eq!(event.fields[22].as_deref(), Some("4|250000"));
+
+        let mixed = line.replace("9|0", "9");
+        let event = parse_line(mixed.as_bytes());
+        let block = &event_data(&event)["advanced_block"];
+        assert_eq!(block["power_type"], 9);
+        assert!(block.get("power_type_values").is_none());
+        assert_eq!(
+            block["current_power_values"],
+            serde_json::json!([4, 250000])
+        );
+
+        let invalid = line.replace("4|250000", "4|invalid");
+        let event = parse_line(invalid.as_bytes());
+        assert_eq!(event_name(&event), "MALFORMED_EVENT");
+        assert!(
+            event_data(&event)["reason"]
+                .as_str()
+                .unwrap()
+                .contains("4|invalid")
+        );
     }
 
     #[test]
@@ -692,6 +787,24 @@ mod tests {
         assert_eq!(data["advanced_block"]["power_type"].as_i64(), Some(1));
         assert_eq!(data["advanced_block"]["max_power"].as_i64(), Some(1000));
         assert_eq!(data["advanced_block"]["position_x"].as_f64(), Some(8176.88));
+        assert!(data["advanced_block"].get("power_type_values").is_none());
+
+        let line = std::str::from_utf8(line)
+            .unwrap()
+            .replace(",1,1000,1000,0,8176.88", ",1|0,1000|2,1000|3,0|4,8176.88");
+        let event = parse_line(line.as_bytes());
+        let data = event_data(&event);
+        assert_eq!(event_name(&event), "SPELL_ENERGIZE");
+        assert_eq!(data["power_type"], 1);
+        assert_eq!(data["max_power"], 1000);
+        assert_eq!(
+            data["advanced_block"]["power_type_values"],
+            serde_json::json!([1, 0])
+        );
+        assert_eq!(
+            data["advanced_block"]["max_power_values"],
+            serde_json::json!([1000, 3])
+        );
     }
 
     #[test]

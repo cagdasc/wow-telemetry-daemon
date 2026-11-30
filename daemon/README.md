@@ -182,20 +182,24 @@ Commands may be sent as JSON text or Protobuf binary `Command`:
 
 ## Supported Combat Log Events
 
-The parser recognizes 64 combat-log event types generated from `resources/combat-log-spec.yml`:
+The parser recognizes combat-log event types generated from `resources/combat-log-spec.yml`:
 
 - **Damage**: `SPELL_DAMAGE`, `SPELL_PERIODIC_DAMAGE`, `RANGE_DAMAGE`, `DAMAGE_SHIELD`, `DAMAGE_SPLIT`, `SPELL_DAMAGE_SUPPORT`, `SPELL_PERIODIC_DAMAGE_SUPPORT`, `RANGE_DAMAGE_SUPPORT`, `SWING_DAMAGE_LANDED_SUPPORT`, `SWING_DAMAGE`, `SWING_DAMAGE_LANDED`, `ENVIRONMENTAL_DAMAGE`
 - **Healing & Absorbs**: `SPELL_HEAL`, `SPELL_PERIODIC_HEAL`, `SPELL_HEAL_SUPPORT`, `SPELL_PERIODIC_HEAL_SUPPORT`, `SPELL_ABSORBED`, `SPELL_ABSORBED_SUPPORT`, `SPELL_HEAL_ABSORBED`
-- **Auras & Utility**: `SPELL_AURA_APPLIED`, `SPELL_AURA_REMOVED`, `SPELL_AURA_REFRESH`, `SPELL_AURA_BROKEN`, `SPELL_AURA_BROKEN_SPELL`, `SPELL_AURA_APPLIED_DOSE`, `SPELL_AURA_REMOVED_DOSE`, `SPELL_INTERRUPT`, `SPELL_DISPEL`, `SPELL_DISPEL_FAILED`, `SPELL_STOLEN`, `SPELL_ENERGIZE`, `SPELL_DRAIN`, `SPELL_LEECH`, `SPELL_PERIODIC_ENERGIZE`, `SPELL_CAST_START`, `SPELL_CAST_SUCCESS`, `SPELL_EMPOWER_START`, `SPELL_EMPOWER_END`, `SPELL_EMPOWER_INTERRUPT`, `SPELL_CAST_FAILED`, `SWING_MISSED`, `SPELL_MISSED`, `RANGE_MISSED`, `SPELL_PERIODIC_MISSED`, `DAMAGE_SHIELD_MISSED`, `SPELL_SUMMON`, `SPELL_RESURRECT`, `SPELL_INSTAKILL`
-- **Unit, Encounter & Zone**: `UNIT_DIED`, `UNIT_DESTROYED`, `UNIT_DISSIPATES`, `UNIT_HEALTH`, `ENCOUNTER_START`, `ENCOUNTER_END`, `CHALLENGE_MODE_START`, `CHALLENGE_MODE_END`, `ZONE_CHANGE`, `MAP_CHANGE`, `WORLD_MARKER_PLACED`, `WORLD_MARKER_REMOVED`, `COMBATANT_INFO`, `COMBAT_LOG_VERSION`
+- **Auras & Utility**: `SPELL_AURA_APPLIED`, `SPELL_AURA_REMOVED`, `SPELL_AURA_REFRESH`, `SPELL_AURA_BROKEN`, `SPELL_AURA_BROKEN_SPELL`, `SPELL_AURA_APPLIED_DOSE`, `SPELL_AURA_REMOVED_DOSE`, `SPELL_INTERRUPT`, `SPELL_DISPEL`, `SPELL_DISPEL_FAILED`, `SPELL_STOLEN`, `SPELL_ENERGIZE`, `SPELL_DRAIN`, `SPELL_LEECH`, `SPELL_PERIODIC_ENERGIZE`, `SPELL_CAST_START`, `SPELL_CAST_SUCCESS`, `SPELL_EMPOWER_START`, `SPELL_EMPOWER_END`, `SPELL_EMPOWER_INTERRUPT`, `SPELL_CAST_FAILED`, `SWING_MISSED`, `SPELL_MISSED`, `RANGE_MISSED`, `SPELL_PERIODIC_MISSED`, `DAMAGE_SHIELD_MISSED`, `SPELL_SUMMON`, `SPELL_CREATE`, `SPELL_RESURRECT`, `SPELL_INSTAKILL`
+- **Unit, Encounter & Zone**: `PARTY_KILL`, `UNIT_DIED`, `UNIT_DESTROYED`, `UNIT_DISSIPATES`, `UNIT_HEALTH`, `ENCOUNTER_START`, `ENCOUNTER_END`, `CHALLENGE_MODE_START`, `CHALLENGE_MODE_END`, `ZONE_CHANGE`, `MAP_CHANGE`, `WORLD_MARKER_PLACED`, `WORLD_MARKER_REMOVED`, `COMBATANT_INFO`, `COMBAT_LOG_VERSION`
 - **Combat State**: `PLAYER_REGEN_DISABLED`, `PLAYER_REGEN_ENABLED`
 - **Fallbacks**: `UNRECOGNIZED_EVENT` (preserves name and parsed CSV fields), `MALFORMED_EVENT` (preserves raw bytes and parse error reason)
+
+`PARTY_KILL` identifies the killer in the source header and the killed unit in the destination header. Some text logs contain an optional `unknown` field after the header, observed as `0`; its meaning is not established. The daemon preserves it as a string and also retains the raw fields. Upgrade clients before the daemon: older clients do not recognize the new typed event in JSON or Protobuf.
+
+`SPELL_CREATE` identifies the creator in the source header, the created object in the destination header, and the spell in the spell prefix. It is distinct from `SPELL_SUMMON`. Older clients also need updating to decode this event.
 
 ---
 
 ## Code Generation
 
-The parser specifications, Rust typed event models, Protobuf schema, and Kotlin data models are generated deterministically from `resources/combat-log-spec.yml`:
+The parser specifications, Rust typed event models, Protobuf schemas, and Kotlin Protobuf mapper are generated deterministically from `resources/combat-log-spec.yml`. Kotlin domain models and the JSON decoder are maintained separately.
 
 ```sh
 python3 scripts/generate_combat_log_artifacts.py

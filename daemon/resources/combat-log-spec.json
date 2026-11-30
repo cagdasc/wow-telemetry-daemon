@@ -118,6 +118,7 @@
     "size": 19,
     "enabled_by": "/console advancedCombatLogging 1",
     "detection_hint": "Count fields on a SPELL_DAMAGE event: ~22 fields = off, 40+ fields = on. Do not trust the ADVANCED_LOG_ENABLED header on a fragmented log.",
+    "multi_value_notes": "Power fields can contain pipe-separated integers. Multi-value inputs populate the corresponding *_values field in order and leave the scalar field null; the original CSV field is also preserved. Component semantics are not established.",
     "position": [
       {
         "event_pattern": "SPELL_*, RANGE_*",
@@ -229,22 +230,26 @@
         "offset": 10,
         "name": "power_type",
         "type": "integer",
-        "enumRef": "power_types"
+        "enumRef": "power_types",
+        "multiValueField": "power_type_values"
       },
       {
         "offset": 11,
         "name": "current_power",
-        "type": "integer"
+        "type": "integer",
+        "multiValueField": "current_power_values"
       },
       {
         "offset": 12,
         "name": "max_power",
-        "type": "integer"
+        "type": "integer",
+        "multiValueField": "max_power_values"
       },
       {
         "offset": 13,
         "name": "power_cost",
         "type": "integer",
+        "multiValueField": "power_cost_values",
         "notes": "In tenths (e.g., 350 = 35 rage)."
       },
       {
@@ -1481,6 +1486,26 @@
     "COMBAT_LOG_VERSION": {
       "noSourceTarget": true,
       "notes": "Header line. Can appear mid-log if the logger restarted (treat as a hard boundary — reset accumulated state)."
+    },
+    "PARTY_KILL": {
+      "hasSpellPrefix": false,
+      "protoTag": 76,
+      "notes": "Source is the killer and destination is the killed unit. Some text logs include an additional field after the common header.",
+      "suffix": [
+        {
+          "offset": 9,
+          "name": "unknown",
+          "type": "string",
+          "optional": true,
+          "notes": "Meaning unknown. Observed as 0 in a retail combat log; absent in other documented layouts."
+        }
+      ]
+    },
+    "SPELL_CREATE": {
+      "prefix": "spell_prefix",
+      "hasAdvancedBlock": false,
+      "protoTag": 77,
+      "notes": "Source creates a destination object via the specified spell. This event is distinct from SPELL_SUMMON."
     }
   },
   "enums": {

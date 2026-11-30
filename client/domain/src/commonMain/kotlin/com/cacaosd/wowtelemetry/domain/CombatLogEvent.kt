@@ -55,6 +55,10 @@ data class AdvancedLoggingBlock(
     val uiMapId: String?,
     val facing: Double?,
     val itemLevel: Long?,
+    val powerTypeValues: List<Long?>? = null,
+    val currentPowerValues: List<Long?>? = null,
+    val maxPowerValues: List<Long?>? = null,
+    val powerCostValues: List<Long?>? = null,
 )
 
 data class TalentEntry(
@@ -688,6 +692,13 @@ data class SpellSummonEvent(
     override val type: String = "SPELL_SUMMON"
 }
 
+data class SpellCreateEvent(
+    override val header: CommonHeader,
+    override val spell: SpellPrefix
+) : CombatLogEvent, HasCommonHeader, HasSpellPrefix {
+    override val type: String = "SPELL_CREATE"
+}
+
 data class SpellResurrectEvent(
     override val header: CommonHeader,
     override val spell: SpellPrefix
@@ -700,6 +711,13 @@ data class SpellInstakillEvent(
     override val spell: SpellPrefix
 ) : CombatLogEvent, HasCommonHeader, HasSpellPrefix {
     override val type: String = "SPELL_INSTAKILL"
+}
+
+data class PartyKillEvent(
+    override val header: CommonHeader,
+    val unknown: String?,
+) : CombatLogEvent, HasCommonHeader {
+    override val type: String = "PARTY_KILL"
 }
 
 data class UnitDiedEvent(

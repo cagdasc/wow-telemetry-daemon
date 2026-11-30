@@ -2,8 +2,90 @@
 package com.cacaosd.wowtelemetry.data.mapper
 
 import com.cacaosd.wowtelemetry.data.model.CombatEventDecodeException
-import com.cacaosd.wowtelemetry.domain.*
-import kotlinx.serialization.json.*
+import com.cacaosd.wowtelemetry.domain.ActiveAura
+import com.cacaosd.wowtelemetry.domain.AdvancedLoggingBlock
+import com.cacaosd.wowtelemetry.domain.ChallengeModeEndEvent
+import com.cacaosd.wowtelemetry.domain.ChallengeModeStartEvent
+import com.cacaosd.wowtelemetry.domain.CombatLogEvent
+import com.cacaosd.wowtelemetry.domain.CombatLogVersionEvent
+import com.cacaosd.wowtelemetry.domain.CombatantInfoEvent
+import com.cacaosd.wowtelemetry.domain.CommonHeader
+import com.cacaosd.wowtelemetry.domain.DamageShieldEvent
+import com.cacaosd.wowtelemetry.domain.DamageShieldMissedEvent
+import com.cacaosd.wowtelemetry.domain.DamageSplitEvent
+import com.cacaosd.wowtelemetry.domain.EncounterEndEvent
+import com.cacaosd.wowtelemetry.domain.EncounterStartEvent
+import com.cacaosd.wowtelemetry.domain.EnvironmentalDamageEvent
+import com.cacaosd.wowtelemetry.domain.GearSlot
+import com.cacaosd.wowtelemetry.domain.MalformedEventEvent
+import com.cacaosd.wowtelemetry.domain.MapChangeEvent
+import com.cacaosd.wowtelemetry.domain.PartyKillEvent
+import com.cacaosd.wowtelemetry.domain.PlayerRegenDisabledEvent
+import com.cacaosd.wowtelemetry.domain.PlayerRegenEnabledEvent
+import com.cacaosd.wowtelemetry.domain.RangeDamageEvent
+import com.cacaosd.wowtelemetry.domain.RangeDamageSupportEvent
+import com.cacaosd.wowtelemetry.domain.RangeMissedEvent
+import com.cacaosd.wowtelemetry.domain.SpellAbsorbedEvent
+import com.cacaosd.wowtelemetry.domain.SpellAbsorbedSupportEvent
+import com.cacaosd.wowtelemetry.domain.SpellAuraAppliedDoseEvent
+import com.cacaosd.wowtelemetry.domain.SpellAuraAppliedEvent
+import com.cacaosd.wowtelemetry.domain.SpellAuraBrokenEvent
+import com.cacaosd.wowtelemetry.domain.SpellAuraBrokenSpellEvent
+import com.cacaosd.wowtelemetry.domain.SpellAuraRefreshEvent
+import com.cacaosd.wowtelemetry.domain.SpellAuraRemovedDoseEvent
+import com.cacaosd.wowtelemetry.domain.SpellAuraRemovedEvent
+import com.cacaosd.wowtelemetry.domain.SpellCastFailedEvent
+import com.cacaosd.wowtelemetry.domain.SpellCastStartEvent
+import com.cacaosd.wowtelemetry.domain.SpellCastSuccessEvent
+import com.cacaosd.wowtelemetry.domain.SpellCreateEvent
+import com.cacaosd.wowtelemetry.domain.SpellDamageEvent
+import com.cacaosd.wowtelemetry.domain.SpellDamageSupportEvent
+import com.cacaosd.wowtelemetry.domain.SpellDispelEvent
+import com.cacaosd.wowtelemetry.domain.SpellDispelFailedEvent
+import com.cacaosd.wowtelemetry.domain.SpellDrainEvent
+import com.cacaosd.wowtelemetry.domain.SpellEmpowerEndEvent
+import com.cacaosd.wowtelemetry.domain.SpellEmpowerInterruptEvent
+import com.cacaosd.wowtelemetry.domain.SpellEmpowerStartEvent
+import com.cacaosd.wowtelemetry.domain.SpellEnergizeEvent
+import com.cacaosd.wowtelemetry.domain.SpellHealAbsorbedEvent
+import com.cacaosd.wowtelemetry.domain.SpellHealEvent
+import com.cacaosd.wowtelemetry.domain.SpellHealSupportEvent
+import com.cacaosd.wowtelemetry.domain.SpellInstakillEvent
+import com.cacaosd.wowtelemetry.domain.SpellInterruptEvent
+import com.cacaosd.wowtelemetry.domain.SpellLeechEvent
+import com.cacaosd.wowtelemetry.domain.SpellMissedEvent
+import com.cacaosd.wowtelemetry.domain.SpellPeriodicDamageEvent
+import com.cacaosd.wowtelemetry.domain.SpellPeriodicDamageSupportEvent
+import com.cacaosd.wowtelemetry.domain.SpellPeriodicEnergizeEvent
+import com.cacaosd.wowtelemetry.domain.SpellPeriodicHealEvent
+import com.cacaosd.wowtelemetry.domain.SpellPeriodicHealSupportEvent
+import com.cacaosd.wowtelemetry.domain.SpellPeriodicMissedEvent
+import com.cacaosd.wowtelemetry.domain.SpellPrefix
+import com.cacaosd.wowtelemetry.domain.SpellResurrectEvent
+import com.cacaosd.wowtelemetry.domain.SpellStolenEvent
+import com.cacaosd.wowtelemetry.domain.SpellSummonEvent
+import com.cacaosd.wowtelemetry.domain.SwingDamageEvent
+import com.cacaosd.wowtelemetry.domain.SwingDamageLandedEvent
+import com.cacaosd.wowtelemetry.domain.SwingDamageLandedSupportEvent
+import com.cacaosd.wowtelemetry.domain.SwingMissedEvent
+import com.cacaosd.wowtelemetry.domain.TalentEntry
+import com.cacaosd.wowtelemetry.domain.UnitDestroyedEvent
+import com.cacaosd.wowtelemetry.domain.UnitDiedEvent
+import com.cacaosd.wowtelemetry.domain.UnitDissipatesEvent
+import com.cacaosd.wowtelemetry.domain.UnitHealthEvent
+import com.cacaosd.wowtelemetry.domain.UnrecognizedEventEvent
+import com.cacaosd.wowtelemetry.domain.WorldMarkerPlacedEvent
+import com.cacaosd.wowtelemetry.domain.WorldMarkerRemovedEvent
+import com.cacaosd.wowtelemetry.domain.ZoneChangeEvent
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 
 internal fun decodeCombatLogEvent(type: String, data: JsonObject): CombatLogEvent = when (type) {
     "SPELL_DAMAGE" -> SpellDamageEvent(
@@ -520,6 +602,11 @@ internal fun decodeCombatLogEvent(type: String, data: JsonObject): CombatLogEven
         spell = data.requiredObject("spell").decodeSpellPrefix(),
     )
 
+    "SPELL_CREATE" -> SpellCreateEvent(
+        header = data.requiredObject("header").decodeHeader(),
+        spell = data.requiredObject("spell").decodeSpellPrefix(),
+    )
+
     "SPELL_RESURRECT" -> SpellResurrectEvent(
         header = data.requiredObject("header").decodeHeader(),
         spell = data.requiredObject("spell").decodeSpellPrefix(),
@@ -528,6 +615,11 @@ internal fun decodeCombatLogEvent(type: String, data: JsonObject): CombatLogEven
     "SPELL_INSTAKILL" -> SpellInstakillEvent(
         header = data.requiredObject("header").decodeHeader(),
         spell = data.requiredObject("spell").decodeSpellPrefix(),
+    )
+
+    "PARTY_KILL" -> PartyKillEvent(
+        header = data.requiredObject("header").decodeHeader(),
+        unknown = data.optionalString("unknown"),
     )
 
     "UNIT_DIED" -> UnitDiedEvent(
@@ -692,6 +784,10 @@ private fun JsonObject.decodeAdvancedBlock() = AdvancedLoggingBlock(
     uiMapId = this.optionalString("ui_map_id"),
     facing = this.optionalDouble("facing"),
     itemLevel = this.optionalLong("item_level"),
+    powerTypeValues = this.optionalLongList("power_type_values"),
+    currentPowerValues = this.optionalLongList("current_power_values"),
+    maxPowerValues = this.optionalLongList("max_power_values"),
+    powerCostValues = this.optionalLongList("power_cost_values"),
 )
 
 private fun JsonObject.requiredString(name: String): String =

@@ -2,140 +2,284 @@
 package com.cacaosd.wowtelemetry.data.mapper
 
 import com.cacaosd.wowtelemetry.data.model.CombatEventDecodeException
-import com.cacaosd.wowtelemetry.data.proto.*
-import com.cacaosd.wowtelemetry.domain.*
+import com.cacaosd.wowtelemetry.data.proto.AdvancedBlock
+import com.cacaosd.wowtelemetry.data.proto.ChallengeModeEnd
+import com.cacaosd.wowtelemetry.data.proto.ChallengeModeStart
+import com.cacaosd.wowtelemetry.data.proto.CombatLogVersion
+import com.cacaosd.wowtelemetry.data.proto.CombatantInfo
+import com.cacaosd.wowtelemetry.data.proto.DamageShield
+import com.cacaosd.wowtelemetry.data.proto.DamageShieldMissed
+import com.cacaosd.wowtelemetry.data.proto.DamageSplit
+import com.cacaosd.wowtelemetry.data.proto.EncounterEnd
+import com.cacaosd.wowtelemetry.data.proto.EncounterStart
+import com.cacaosd.wowtelemetry.data.proto.EnvironmentalDamage
+import com.cacaosd.wowtelemetry.data.proto.Header
+import com.cacaosd.wowtelemetry.data.proto.LogEvent
+import com.cacaosd.wowtelemetry.data.proto.MalformedEvent
+import com.cacaosd.wowtelemetry.data.proto.MapChange
+import com.cacaosd.wowtelemetry.data.proto.PartyKill
+import com.cacaosd.wowtelemetry.data.proto.PlayerRegenDisabled
+import com.cacaosd.wowtelemetry.data.proto.PlayerRegenEnabled
+import com.cacaosd.wowtelemetry.data.proto.RangeDamage
+import com.cacaosd.wowtelemetry.data.proto.RangeDamageSupport
+import com.cacaosd.wowtelemetry.data.proto.RangeMissed
+import com.cacaosd.wowtelemetry.data.proto.Spell
+import com.cacaosd.wowtelemetry.data.proto.SpellAbsorbed
+import com.cacaosd.wowtelemetry.data.proto.SpellAbsorbedSupport
+import com.cacaosd.wowtelemetry.data.proto.SpellAuraApplied
+import com.cacaosd.wowtelemetry.data.proto.SpellAuraAppliedDose
+import com.cacaosd.wowtelemetry.data.proto.SpellAuraBroken
+import com.cacaosd.wowtelemetry.data.proto.SpellAuraBrokenSpell
+import com.cacaosd.wowtelemetry.data.proto.SpellAuraRefresh
+import com.cacaosd.wowtelemetry.data.proto.SpellAuraRemoved
+import com.cacaosd.wowtelemetry.data.proto.SpellAuraRemovedDose
+import com.cacaosd.wowtelemetry.data.proto.SpellCastFailed
+import com.cacaosd.wowtelemetry.data.proto.SpellCastStart
+import com.cacaosd.wowtelemetry.data.proto.SpellCastSuccess
+import com.cacaosd.wowtelemetry.data.proto.SpellCreate
+import com.cacaosd.wowtelemetry.data.proto.SpellDamage
+import com.cacaosd.wowtelemetry.data.proto.SpellDamageSupport
+import com.cacaosd.wowtelemetry.data.proto.SpellDispel
+import com.cacaosd.wowtelemetry.data.proto.SpellDispelFailed
+import com.cacaosd.wowtelemetry.data.proto.SpellDrain
+import com.cacaosd.wowtelemetry.data.proto.SpellEmpowerEnd
+import com.cacaosd.wowtelemetry.data.proto.SpellEmpowerInterrupt
+import com.cacaosd.wowtelemetry.data.proto.SpellEmpowerStart
+import com.cacaosd.wowtelemetry.data.proto.SpellEnergize
+import com.cacaosd.wowtelemetry.data.proto.SpellHeal
+import com.cacaosd.wowtelemetry.data.proto.SpellHealAbsorbed
+import com.cacaosd.wowtelemetry.data.proto.SpellHealSupport
+import com.cacaosd.wowtelemetry.data.proto.SpellInstakill
+import com.cacaosd.wowtelemetry.data.proto.SpellInterrupt
+import com.cacaosd.wowtelemetry.data.proto.SpellLeech
+import com.cacaosd.wowtelemetry.data.proto.SpellMissed
+import com.cacaosd.wowtelemetry.data.proto.SpellPeriodicDamage
+import com.cacaosd.wowtelemetry.data.proto.SpellPeriodicDamageSupport
+import com.cacaosd.wowtelemetry.data.proto.SpellPeriodicEnergize
+import com.cacaosd.wowtelemetry.data.proto.SpellPeriodicHeal
+import com.cacaosd.wowtelemetry.data.proto.SpellPeriodicHealSupport
+import com.cacaosd.wowtelemetry.data.proto.SpellPeriodicMissed
+import com.cacaosd.wowtelemetry.data.proto.SpellResurrect
+import com.cacaosd.wowtelemetry.data.proto.SpellStolen
+import com.cacaosd.wowtelemetry.data.proto.SpellSummon
+import com.cacaosd.wowtelemetry.data.proto.SwingDamage
+import com.cacaosd.wowtelemetry.data.proto.SwingDamageLanded
+import com.cacaosd.wowtelemetry.data.proto.SwingDamageLandedSupport
+import com.cacaosd.wowtelemetry.data.proto.SwingMissed
+import com.cacaosd.wowtelemetry.data.proto.UnitDestroyed
+import com.cacaosd.wowtelemetry.data.proto.UnitDied
+import com.cacaosd.wowtelemetry.data.proto.UnitDissipates
+import com.cacaosd.wowtelemetry.data.proto.UnitHealth
+import com.cacaosd.wowtelemetry.data.proto.UnrecognizedEvent
+import com.cacaosd.wowtelemetry.data.proto.WorldMarkerPlaced
+import com.cacaosd.wowtelemetry.data.proto.WorldMarkerRemoved
+import com.cacaosd.wowtelemetry.data.proto.ZoneChange
+import com.cacaosd.wowtelemetry.domain.AdvancedLoggingBlock
+import com.cacaosd.wowtelemetry.domain.ChallengeModeEndEvent
+import com.cacaosd.wowtelemetry.domain.ChallengeModeStartEvent
+import com.cacaosd.wowtelemetry.domain.CombatLogEvent
+import com.cacaosd.wowtelemetry.domain.CombatLogVersionEvent
+import com.cacaosd.wowtelemetry.domain.CombatantInfoEvent
+import com.cacaosd.wowtelemetry.domain.CommonHeader
+import com.cacaosd.wowtelemetry.domain.DamageShieldEvent
+import com.cacaosd.wowtelemetry.domain.DamageShieldMissedEvent
+import com.cacaosd.wowtelemetry.domain.DamageSplitEvent
+import com.cacaosd.wowtelemetry.domain.EncounterEndEvent
+import com.cacaosd.wowtelemetry.domain.EncounterStartEvent
+import com.cacaosd.wowtelemetry.domain.EnvironmentalDamageEvent
+import com.cacaosd.wowtelemetry.domain.MalformedEventEvent
+import com.cacaosd.wowtelemetry.domain.MapChangeEvent
+import com.cacaosd.wowtelemetry.domain.PartyKillEvent
+import com.cacaosd.wowtelemetry.domain.PlayerRegenDisabledEvent
+import com.cacaosd.wowtelemetry.domain.PlayerRegenEnabledEvent
+import com.cacaosd.wowtelemetry.domain.RangeDamageEvent
+import com.cacaosd.wowtelemetry.domain.RangeDamageSupportEvent
+import com.cacaosd.wowtelemetry.domain.RangeMissedEvent
+import com.cacaosd.wowtelemetry.domain.SpellAbsorbedEvent
+import com.cacaosd.wowtelemetry.domain.SpellAbsorbedSupportEvent
+import com.cacaosd.wowtelemetry.domain.SpellAuraAppliedDoseEvent
+import com.cacaosd.wowtelemetry.domain.SpellAuraAppliedEvent
+import com.cacaosd.wowtelemetry.domain.SpellAuraBrokenEvent
+import com.cacaosd.wowtelemetry.domain.SpellAuraBrokenSpellEvent
+import com.cacaosd.wowtelemetry.domain.SpellAuraRefreshEvent
+import com.cacaosd.wowtelemetry.domain.SpellAuraRemovedDoseEvent
+import com.cacaosd.wowtelemetry.domain.SpellAuraRemovedEvent
+import com.cacaosd.wowtelemetry.domain.SpellCastFailedEvent
+import com.cacaosd.wowtelemetry.domain.SpellCastStartEvent
+import com.cacaosd.wowtelemetry.domain.SpellCastSuccessEvent
+import com.cacaosd.wowtelemetry.domain.SpellCreateEvent
+import com.cacaosd.wowtelemetry.domain.SpellDamageEvent
+import com.cacaosd.wowtelemetry.domain.SpellDamageSupportEvent
+import com.cacaosd.wowtelemetry.domain.SpellDispelEvent
+import com.cacaosd.wowtelemetry.domain.SpellDispelFailedEvent
+import com.cacaosd.wowtelemetry.domain.SpellDrainEvent
+import com.cacaosd.wowtelemetry.domain.SpellEmpowerEndEvent
+import com.cacaosd.wowtelemetry.domain.SpellEmpowerInterruptEvent
+import com.cacaosd.wowtelemetry.domain.SpellEmpowerStartEvent
+import com.cacaosd.wowtelemetry.domain.SpellEnergizeEvent
+import com.cacaosd.wowtelemetry.domain.SpellHealAbsorbedEvent
+import com.cacaosd.wowtelemetry.domain.SpellHealEvent
+import com.cacaosd.wowtelemetry.domain.SpellHealSupportEvent
+import com.cacaosd.wowtelemetry.domain.SpellInstakillEvent
+import com.cacaosd.wowtelemetry.domain.SpellInterruptEvent
+import com.cacaosd.wowtelemetry.domain.SpellLeechEvent
+import com.cacaosd.wowtelemetry.domain.SpellMissedEvent
+import com.cacaosd.wowtelemetry.domain.SpellPeriodicDamageEvent
+import com.cacaosd.wowtelemetry.domain.SpellPeriodicDamageSupportEvent
+import com.cacaosd.wowtelemetry.domain.SpellPeriodicEnergizeEvent
+import com.cacaosd.wowtelemetry.domain.SpellPeriodicHealEvent
+import com.cacaosd.wowtelemetry.domain.SpellPeriodicHealSupportEvent
+import com.cacaosd.wowtelemetry.domain.SpellPeriodicMissedEvent
+import com.cacaosd.wowtelemetry.domain.SpellPrefix
+import com.cacaosd.wowtelemetry.domain.SpellResurrectEvent
+import com.cacaosd.wowtelemetry.domain.SpellStolenEvent
+import com.cacaosd.wowtelemetry.domain.SpellSummonEvent
+import com.cacaosd.wowtelemetry.domain.SwingDamageEvent
+import com.cacaosd.wowtelemetry.domain.SwingDamageLandedEvent
+import com.cacaosd.wowtelemetry.domain.SwingDamageLandedSupportEvent
+import com.cacaosd.wowtelemetry.domain.SwingMissedEvent
+import com.cacaosd.wowtelemetry.domain.UnitDestroyedEvent
+import com.cacaosd.wowtelemetry.domain.UnitDiedEvent
+import com.cacaosd.wowtelemetry.domain.UnitDissipatesEvent
+import com.cacaosd.wowtelemetry.domain.UnitHealthEvent
+import com.cacaosd.wowtelemetry.domain.UnrecognizedEventEvent
+import com.cacaosd.wowtelemetry.domain.WorldMarkerPlacedEvent
+import com.cacaosd.wowtelemetry.domain.WorldMarkerRemovedEvent
+import com.cacaosd.wowtelemetry.domain.ZoneChangeEvent
 
 internal fun LogEvent.toCombatLogEvent(): CombatLogEvent =
     spell_damage?.toDomain()
-        ?: 
+        ?:
     spell_periodic_damage?.toDomain()
-        ?: 
+        ?:
     range_damage?.toDomain()
-        ?: 
+        ?:
     damage_shield?.toDomain()
-        ?: 
+        ?:
     damage_split?.toDomain()
-        ?: 
+        ?:
     spell_damage_support?.toDomain()
-        ?: 
+        ?:
     spell_periodic_damage_support?.toDomain()
-        ?: 
+        ?:
     range_damage_support?.toDomain()
-        ?: 
+        ?:
     swing_damage_landed_support?.toDomain()
-        ?: 
+        ?:
     swing_damage?.toDomain()
-        ?: 
+        ?:
     swing_damage_landed?.toDomain()
-        ?: 
+        ?:
     environmental_damage?.toDomain()
-        ?: 
+        ?:
     spell_heal?.toDomain()
-        ?: 
+        ?:
     spell_periodic_heal?.toDomain()
-        ?: 
+        ?:
     spell_heal_support?.toDomain()
-        ?: 
+        ?:
     spell_periodic_heal_support?.toDomain()
-        ?: 
+        ?:
     spell_absorbed?.toDomain()
-        ?: 
+        ?:
     spell_absorbed_support?.toDomain()
-        ?: 
+        ?:
     spell_heal_absorbed?.toDomain()
-        ?: 
+        ?:
     spell_aura_applied?.toDomain()
-        ?: 
+        ?:
     spell_aura_removed?.toDomain()
-        ?: 
+        ?:
     spell_aura_refresh?.toDomain()
-        ?: 
+        ?:
     spell_aura_broken?.toDomain()
-        ?: 
+        ?:
     spell_aura_broken_spell?.toDomain()
-        ?: 
+        ?:
     spell_aura_applied_dose?.toDomain()
-        ?: 
+        ?:
     spell_aura_removed_dose?.toDomain()
-        ?: 
+        ?:
     spell_interrupt?.toDomain()
-        ?: 
+        ?:
     spell_dispel?.toDomain()
-        ?: 
+        ?:
     spell_dispel_failed?.toDomain()
-        ?: 
+        ?:
     spell_stolen?.toDomain()
-        ?: 
+        ?:
     spell_energize?.toDomain()
-        ?: 
+        ?:
     spell_drain?.toDomain()
-        ?: 
+        ?:
     spell_leech?.toDomain()
-        ?: 
+        ?:
     spell_periodic_energize?.toDomain()
-        ?: 
+        ?:
     spell_cast_start?.toDomain()
-        ?: 
+        ?:
     spell_cast_success?.toDomain()
-        ?: 
+        ?:
     spell_empower_start?.toDomain()
-        ?: 
+        ?:
     spell_empower_end?.toDomain()
-        ?: 
+        ?:
     spell_empower_interrupt?.toDomain()
-        ?: 
+        ?:
     spell_cast_failed?.toDomain()
-        ?: 
+        ?:
     swing_missed?.toDomain()
-        ?: 
+        ?:
     spell_missed?.toDomain()
-        ?: 
+        ?:
     range_missed?.toDomain()
-        ?: 
+        ?:
     spell_periodic_missed?.toDomain()
-        ?: 
+        ?:
     damage_shield_missed?.toDomain()
-        ?: 
+        ?:
     spell_summon?.toDomain()
-        ?: 
+        ?:
     spell_resurrect?.toDomain()
-        ?: 
+        ?:
     spell_instakill?.toDomain()
-        ?: 
+        ?:
     unit_died?.toDomain()
-        ?: 
+        ?:
     unit_destroyed?.toDomain()
-        ?: 
+        ?:
     unit_dissipates?.toDomain()
-        ?: 
+        ?:
     unit_health?.toDomain()
-        ?: 
+        ?:
     encounter_start?.toDomain()
-        ?: 
+        ?:
     encounter_end?.toDomain()
-        ?: 
+        ?:
     challenge_mode_start?.toDomain()
-        ?: 
+        ?:
     challenge_mode_end?.toDomain()
-        ?: 
+        ?:
     zone_change?.toDomain()
-        ?: 
+        ?:
     map_change?.toDomain()
-        ?: 
+        ?:
     world_marker_placed?.toDomain()
-        ?: 
+        ?:
     world_marker_removed?.toDomain()
-        ?: 
+        ?:
     combatant_info?.toDomain()
-        ?: 
+        ?:
     combat_log_version?.toDomain()
-        ?: 
+        ?: party_kill?.toDomain()
+        ?: spell_create?.toDomain()
+        ?:
     player_regen_disabled?.toDomain()
-        ?: 
+        ?:
     player_regen_enabled?.toDomain()
-        ?: 
+        ?:
     unrecognized_event?.toDomain()
-        ?: 
+        ?:
     malformed_event?.toDomain()
         ?: throw CombatEventDecodeException("Log event has no event data")
 
@@ -177,6 +321,10 @@ private fun AdvancedBlock.toDomain() = AdvancedLoggingBlock(
     uiMapId = ui_map_id,
     facing = facing,
     itemLevel = item_level,
+    powerTypeValues = power_type_values?.toLongs(),
+    currentPowerValues = current_power_values?.toLongs(),
+    maxPowerValues = max_power_values?.toLongs(),
+    powerCostValues = power_cost_values?.toLongs(),
 )
 
 private fun SpellDamage.toDomain() = SpellDamageEvent(
@@ -815,6 +963,16 @@ private fun CombatLogVersion.toDomain() = CombatLogVersionEvent(
     advancedLogEnabled = advanced_log_enabled,
     buildVersion = build_version,
     projectId = project_id,
+)
+
+private fun PartyKill.toDomain() = PartyKillEvent(
+    header = requireNotNull(header_) { "Missing header" }.toDomain(),
+    unknown = unknown,
+)
+
+private fun SpellCreate.toDomain() = SpellCreateEvent(
+    header = requireNotNull(header_) { "Missing header" }.toDomain(),
+    spell = requireNotNull(spell) { "Missing spell" }.toDomain(),
 )
 
 private fun PlayerRegenDisabled.toDomain(): CombatLogEvent = PlayerRegenDisabledEvent
