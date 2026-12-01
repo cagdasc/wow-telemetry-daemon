@@ -32,6 +32,8 @@ class ManagedWebSocketClient(
     private val logError: (String) -> Unit = {}
 ) {
     private var connectJob: Job? = null
+
+    @Volatile
     private var activeSession: DefaultClientWebSocketSession? = null
 
     private val _connectionStatus = MutableStateFlow(WebSocketConnectionStatus.DISCONNECTED)
@@ -106,6 +108,12 @@ class ManagedWebSocketClient(
 
     suspend fun send(text: String) {
         activeSession?.send(Frame.Text(text))
+    }
+
+    suspend fun sendIfConnected(text: String): Boolean {
+        val session = activeSession ?: return false
+        session.send(Frame.Text(text))
+        return true
     }
 
     suspend fun send(bytes: ByteArray) {

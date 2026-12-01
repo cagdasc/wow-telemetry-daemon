@@ -12,18 +12,10 @@ data class CompanionServerStatus(
 
 interface CompanionServerController {
     val status: StateFlow<CompanionServerStatus>
-    fun start(port: Int = 8766, onVoiceCommand: (String) -> Unit)
+    fun start(port: Int = 8766, onVoiceCommand: suspend (String) -> String?)
     fun stop()
     fun sendTextToCompanion(text: String, ttsText: String? = null)
     fun sendStopToCompanion()
-}
-
-class NoOpCompanionServerController : CompanionServerController {
-    override val status: StateFlow<CompanionServerStatus> =
-        kotlinx.coroutines.flow.MutableStateFlow(CompanionServerStatus())
-
-    override fun start(port: Int, onVoiceCommand: (String) -> Unit) {}
-    override fun stop() {}
-    override fun sendTextToCompanion(text: String, ttsText: String?) {}
-    override fun sendStopToCompanion() {}
+    fun sendNarrationStarted(requestId: String)
+    fun sendNarrationFinished(requestId: String, error: String? = null)
 }

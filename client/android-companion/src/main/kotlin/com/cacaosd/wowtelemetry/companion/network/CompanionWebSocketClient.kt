@@ -9,6 +9,7 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,10 +44,12 @@ class CompanionWebSocketClient {
         install(WebSockets)
     }
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val errors: SharedFlow<String> = _errors.asSharedFlow()
     private val managedClient = ManagedWebSocketClient(
         httpClient = client,
         scope = scope,
-        logError = {}
+        logError = { _errors.tryEmit(it) }
     )
 
     private val _connectionStatus = MutableStateFlow(CompanionConnectionStatus.DISCONNECTED)
@@ -55,7 +58,7 @@ class CompanionWebSocketClient {
     private val _incomingMessages = MutableSharedFlow<CompanionMessage>(extraBufferCapacity = 64)
     val incomingMessages: SharedFlow<CompanionMessage> = _incomingMessages.asSharedFlow()
 
-    private val _host = MutableStateFlow("10.0.2.2")
+    private val _host = MutableStateFlow("192.168.0.29")
     val host: StateFlow<String> = _host.asStateFlow()
 
     private val _port = MutableStateFlow(8766)
@@ -69,9 +72,13 @@ class CompanionWebSocketClient {
         managedClient.incomingFrames.onEach { frame ->
             if (frame is Frame.Text) {
                 val text = frame.readText()
-                runCatching {
+                try {
                     val msg = json.decodeFromString<CompanionMessage>(text)
                     _incomingMessages.emit(msg)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    _errors.emit("Could not read companion message: ${error.message}")
                 }
             }
         }.launchIn(scope)
@@ -88,11 +95,19 @@ class CompanionWebSocketClient {
         managedClient.disconnect()
     }
 
-    fun sendVoiceCommand(text: String) {
+    fun sendVoiceCommand(text: String, onError: (String) -> Unit) {
         val msg = CompanionMessage.VoiceCommand(text = text, timestamp = System.currentTimeMillis())
         val jsonText = json.encodeToString(CompanionMessage.serializer(), msg)
         scope.launch {
-            runCatching { managedClient.send(jsonText) }
+            try {
+                if (!managedClient.sendIfConnected(jsonText)) {
+                    onError("Voice command was not sent: companion is disconnected.")
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                onError("Voice command was not sent: ${error.message ?: "connection error"}")
+            }
         }
     }
 

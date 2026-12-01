@@ -61,6 +61,7 @@ class CombatEventNarrator(
         sessionId: String,
         profile: CharacterProfile?,
         statistics: String,
+        prepareSpeech: Boolean = false,
     ): NarrationResult = run(
         sessionId = sessionId,
         profile = profile,
@@ -72,6 +73,7 @@ class CombatEventNarrator(
             Never display raw combat-log rows. Be brief and do not repeat information.
             """.trimIndent(),
         input = "Computed statistics:\n$statistics",
+        prepareSpeech = prepareSpeech,
     )
 
     /**
@@ -83,6 +85,7 @@ class CombatEventNarrator(
         profile: CharacterProfile?,
         statistics: String,
         question: String,
+        prepareSpeech: Boolean = false,
     ): NarrationResult = run(
         sessionId = sessionId,
         profile = profile,
@@ -94,6 +97,7 @@ class CombatEventNarrator(
             Never display raw combat-log rows. Be concise.
             """.trimIndent(),
         input = "Computed statistics:\n$statistics\n\nQuestion:\n$question",
+        prepareSpeech = prepareSpeech,
     )
 
     private suspend fun run(
@@ -101,6 +105,7 @@ class CombatEventNarrator(
         profile: CharacterProfile?,
         instructions: String,
         input: String,
+        prepareSpeech: Boolean = false,
     ): NarrationResult = conversationMutex.withLock {
         if (currentSessionId != sessionId) {
             chatHistoryProvider = InMemoryChatHistoryProvider()
@@ -112,6 +117,15 @@ class CombatEventNarrator(
 
             For this request, follow these instructions instead of any conflicting output structure above:
             $instructions
+
+            ${
+            if (prepareSpeech) """
+                First write the complete answer for display. Then add a short spoken summary between the
+                exact markers <tts> and </tts> at the end of the response. The summary must be self-contained,
+                at most 50 words and 360 characters, and prioritize the answer to any question. Preserve essential
+                facts and qualifications without inventing or recalculating anything.
+            """.trimIndent() else ""
+        }
         """.trimIndent()
         val history = chatHistoryProvider.load(sessionId).filterNot { it is Message.System }
         val profileMessage = if (history.isEmpty()) profile?.toChatMessage() else null
@@ -151,6 +165,7 @@ class CombatEventNarrator(
                 summaryModel = settings.supporterSummaryModelOrMain().toLLModel(),
                 summaryParams = summaryParams,
                 mainModel = settings.model.name,
+                prepareSpeech = prepareSpeech,
             ),
             installFeatures = {
                 install(ChatMemory) {

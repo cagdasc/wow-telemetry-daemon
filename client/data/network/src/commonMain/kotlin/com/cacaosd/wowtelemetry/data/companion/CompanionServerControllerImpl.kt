@@ -16,12 +16,15 @@ import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.util.Collections
@@ -31,14 +34,32 @@ class CompanionServerControllerImpl : CompanionServerController {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
     private val sessions = Collections.newSetFromMap(ConcurrentHashMap<DefaultWebSocketServerSession, Boolean>())
-    private var onVoiceCommandCallback: ((String) -> Unit)? = null
+    private var onVoiceCommandCallback: (suspend (String) -> String?)? = null
 
     private val _status = MutableStateFlow(CompanionServerStatus())
     override val status: StateFlow<CompanionServerStatus> = _status.asStateFlow()
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val outgoing = Channel<Pair<CompanionMessage, List<DefaultWebSocketServerSession>>>(Channel.UNLIMITED)
 
-    override fun start(port: Int, onVoiceCommand: (String) -> Unit) {
+    init {
+        scope.launch {
+            for ((message, recipients) in outgoing) {
+                val jsonText = json.encodeToString(CompanionMessage.serializer(), message)
+                recipients.forEach { session ->
+                    try {
+                        session.send(jsonText)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        _status.update { it.copy(error = "Could not send companion message: ${error.message}") }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun start(port: Int, onVoiceCommand: suspend (String) -> String?) {
         if (_status.value.isRunning) return
         onVoiceCommandCallback = onVoiceCommand
         try {
@@ -52,11 +73,21 @@ class CompanionServerControllerImpl : CompanionServerController {
                             for (frame in incoming) {
                                 if (frame is Frame.Text) {
                                     val text = frame.readText()
-                                    runCatching {
+                                    try {
                                         val msg = json.decodeFromString<CompanionMessage>(text)
-                                        handleIncomingMessage(msg)
-                                    }.onFailure { error ->
+                                        handleIncomingMessage(msg, this)
+                                    } catch (error: CancellationException) {
+                                        throw error
+                                    } catch (error: Exception) {
                                         logClientError("Could not process companion message", error)
+                                        _status.update { it.copy(error = "Could not handle companion message: ${error.message}") }
+                                        check(
+                                            this@CompanionServerControllerImpl.outgoing.trySend(
+                                                CompanionMessage.StatusInfo("Could not process the voice command.") to listOf(
+                                                    this
+                                                )
+                                            ).isSuccess
+                                        ) { "Companion message queue is closed." }
                                     }
                                 }
                             }
@@ -91,21 +122,30 @@ class CompanionServerControllerImpl : CompanionServerController {
         sendMessageToCompanions(msg)
     }
 
-    private fun sendMessageToCompanions(message: CompanionMessage) {
-        val jsonText = json.encodeToString(CompanionMessage.serializer(), message)
-        scope.launch {
-            sessions.forEach { session ->
-                runCatching { session.send(jsonText) }
-                    .onFailure { error -> logClientError("Could not send companion message", error) }
-            }
-        }
+    override fun sendNarrationStarted(requestId: String) {
+        sendMessageToCompanions(CompanionMessage.NarrationStarted(requestId))
     }
 
-    private fun handleIncomingMessage(msg: CompanionMessage) {
+    override fun sendNarrationFinished(requestId: String, error: String?) {
+        sendMessageToCompanions(CompanionMessage.NarrationFinished(requestId, error))
+    }
+
+    private fun sendMessageToCompanions(message: CompanionMessage) {
+        runCatching {
+            outgoing.trySend(message to sessions.toList())
+        }.onFailure { error -> logClientError("Could not send companion message", error) }
+    }
+
+    private suspend fun handleIncomingMessage(msg: CompanionMessage, session: DefaultWebSocketServerSession) {
         when (msg) {
             is CompanionMessage.VoiceCommand -> {
-                _status.value = _status.value.copy(lastReceivedCommand = msg.text)
-                onVoiceCommandCallback?.invoke(msg.text)
+                _status.update { it.copy(lastReceivedCommand = msg.text) }
+                val error = onVoiceCommandCallback?.invoke(msg.text)
+                if (error != null) {
+                    check(outgoing.trySend(CompanionMessage.StatusInfo(error) to listOf(session)).isSuccess) {
+                        "Companion message queue is closed."
+                    }
+                }
             }
 
             else -> {}
@@ -113,6 +153,6 @@ class CompanionServerControllerImpl : CompanionServerController {
     }
 
     private fun updateClientCount() {
-        _status.value = _status.value.copy(connectedClients = sessions.size)
+        _status.update { it.copy(connectedClients = sessions.size) }
     }
 }

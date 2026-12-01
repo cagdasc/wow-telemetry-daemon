@@ -32,6 +32,9 @@ kotlin {
             implementation(libs.koin.core)
             api(libs.wire.runtime)
         }
+        jvmTest.dependencies {
+            implementation(libs.kotlin.test)
+        }
     }
 }
 

@@ -45,6 +45,17 @@ sealed interface CompanionMessage {
         val timestamp: Long = System.currentTimeMillis(),
     ) : CompanionMessage
 
+    @Serializable
+    @SerialName("narration_started")
+    data class NarrationStarted(val requestId: String) : CompanionMessage
+
+    @Serializable
+    @SerialName("narration_finished")
+    data class NarrationFinished(
+        val requestId: String,
+        val error: String? = null,
+    ) : CompanionMessage
+
     /**
      * Incoming to Android companion <- Desktop App.
      * Command to immediately stop ongoing TTS speech (barge-in or encounter start).

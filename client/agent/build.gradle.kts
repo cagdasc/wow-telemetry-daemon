@@ -25,5 +25,8 @@ kotlin {
             implementation(libs.koog.ollama.client)
             implementation(libs.koog.http.client.ktor)
         }
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
+        }
     }
 }

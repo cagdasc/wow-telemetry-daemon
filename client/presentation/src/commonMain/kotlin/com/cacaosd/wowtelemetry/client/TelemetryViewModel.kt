@@ -20,7 +20,6 @@ import com.cacaosd.wowtelemetry.domain.LogAttachmentRepository
 import com.cacaosd.wowtelemetry.domain.ProcessCombatEventUseCase
 import com.cacaosd.wowtelemetry.domain.companion.CompanionServerController
 import com.cacaosd.wowtelemetry.domain.companion.CompanionServerStatus
-import com.cacaosd.wowtelemetry.domain.companion.NoOpCompanionServerController
 import com.cacaosd.wowtelemetry.domain.logging.logClientError
 import com.cacaosd.wowtelemetry.domain.ollama.LocalModel
 import com.cacaosd.wowtelemetry.domain.ollama.OllamaModelRepository
@@ -150,7 +149,7 @@ class TelemetryViewModel(
     private val sessionReplayer: CombatSessionReplayer,
     private val analyzer: CombatLogAnalyzer,
     private val logAttachmentRepository: LogAttachmentRepository,
-    private val companionServerController: CompanionServerController = NoOpCompanionServerController(),
+    private val companionServerController: CompanionServerController,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TelemetryUiState())
@@ -166,6 +165,7 @@ class TelemetryViewModel(
     @Volatile
     private var chatGeneration = 0L
     private var activeResponse: Deferred<NarrationResult>? = null
+    private var narrationSequence = 0L
     private var started = false
     private val batchQueue = Channel<ConversationRequest>(Channel.UNLIMITED)
     private val sessionMutex = Mutex()
@@ -189,6 +189,10 @@ class TelemetryViewModel(
             if (generation != chatGeneration) continue
 
             val responseSessionId = sessionId(generation)
+            val sendToCompanion = request !is ConversationRequest.Batch
+            val narrationId = "${generation}-${++narrationSequence}"
+            companionServerController.sendNarrationStarted(narrationId)
+            var companionError: String? = null
             val response = viewModelScope.async(Dispatchers.IO) {
                 val profile = _uiState.value.profile
                 when (request) {
@@ -196,10 +200,12 @@ class TelemetryViewModel(
                         combatEventNarrator.respond(responseSessionId, profile, request.statistics)
 
                     is ConversationRequest.Summary ->
-                        combatEventNarrator.summarize(responseSessionId, profile, request.statistics)
+                        combatEventNarrator.summarize(responseSessionId, profile, request.statistics, sendToCompanion)
 
                     is ConversationRequest.Question ->
-                        combatEventNarrator.answer(responseSessionId, profile, request.statistics, request.question)
+                        combatEventNarrator.answer(
+                            responseSessionId, profile, request.statistics, request.question, sendToCompanion
+                        )
                 }
             }
             activeResponse = response
@@ -251,6 +257,10 @@ class TelemetryViewModel(
                             } else null,
                         )
                     }
+                    if (sendToCompanion) {
+                        companionError = result.ttsError
+                        sendTextToCompanion(result.text, result.ttsText ?: "")
+                    }
                     viewModelScope.launch(Dispatchers.IO) {
                         val contextLength = try {
                             withTimeoutOrNull(5.seconds) {
@@ -270,8 +280,10 @@ class TelemetryViewModel(
                     }
                 }
             } catch (error: CancellationException) {
+                companionError = "Narration cancelled."
                 if (!viewModelScope.isActive) throw error
             } catch (error: Exception) {
+                companionError = error.message ?: "Could not reach the local Ollama service."
                 logClientError("Could not generate combat narration", error)
                 if (generation == chatGeneration) {
                     _uiState.update {
@@ -281,6 +293,7 @@ class TelemetryViewModel(
                     }
                 }
             } finally {
+                companionServerController.sendNarrationFinished(narrationId, companionError)
                 if (activeResponse === response) activeResponse = null
                 if (generation == chatGeneration) {
                     _uiState.update {
@@ -778,10 +791,18 @@ class TelemetryViewModel(
 
     /** Answers from deterministic statistics; the LLM never sees raw log rows. */
     fun ask(question: String) {
+        enqueueQuestion(question)
+    }
+
+    private fun enqueueQuestion(question: String): String? {
         val text = question.trim()
-        if (text.isEmpty() || _uiState.value.analyzedEvents == 0L ||
-            _uiState.value.isAnswering || _uiState.value.isProcessingSession
-        ) return
+        val state = _uiState.value
+        when {
+            text.isEmpty() -> return "No speech was recognized."
+            state.analyzedEvents == 0L -> return "No combat data is available to answer your question."
+            state.isAnswering -> return "A question is already being answered."
+            state.isProcessingSession -> return "Combat data is still being processed."
+        }
         val generation = chatGeneration
         _uiState.update { it.copy(isAnswering = true, askError = null) }
         viewModelScope.launch(Dispatchers.IO) {
@@ -791,11 +812,12 @@ class TelemetryViewModel(
                 }
             }
         }
+        return null
     }
 
     fun startCompanionServer(port: Int = 8766) {
         companionServerController.start(port = port) { text ->
-            ask(text)
+            withContext(Dispatchers.Main.immediate) { enqueueQuestion(text) }
         }
     }
 

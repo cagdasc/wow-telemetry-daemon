@@ -170,7 +170,9 @@ fun CompanionScreen(
         },
         bottomBar = {
             CompanionVoiceControlBar(
-                voiceState = state.voiceState,
+                voiceState = if (state.isNarrating && state.voiceState == CompanionVoiceState.IDLE) {
+                    CompanionVoiceState.WAITING_FOR_DESKTOP
+                } else state.voiceState,
                 partialTranscript = state.partialTranscript,
                 hasAudioPermission = hasAudioPermission,
                 onStartListening = onStartListening,

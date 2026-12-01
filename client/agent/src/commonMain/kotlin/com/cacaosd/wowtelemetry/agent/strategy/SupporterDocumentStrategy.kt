@@ -30,7 +30,36 @@ data class NarrationResult(
     val text: String,
     val inputTokens: Int?,
     val model: String,
+    val ttsText: String? = null,
+    val ttsError: String? = null,
 )
+
+internal fun parseNarrationResponse(response: String, inputTokens: Int?, model: String): NarrationResult {
+    check(response.isNotBlank()) { "Ollama returned an empty response." }
+    val start = response.lastIndexOf("<tts>", ignoreCase = true)
+    val end = if (start >= 0) response.indexOf("</tts>", start + 5, ignoreCase = true) else -1
+    val fullText = if (start >= 0 && end >= 0) {
+        (response.substring(0, start) + response.substring(end + 6)).trim()
+    } else {
+        response
+    }
+    if (fullText.isBlank()) {
+        return NarrationResult(response, inputTokens, model, ttsError = "Could not produce a full narration.")
+    }
+    val summary = if (end >= 0) response.substring(start + 5, end).trim() else null
+    val malformed = (start >= 0 && end < 0) || (start < 0 && response.contains("</tts>", ignoreCase = true))
+    val speech = if (malformed) null else summary?.takeIf(::isShortSpeech) ?: fullText.takeIf(::isShortSpeech)
+    return NarrationResult(
+        text = fullText,
+        inputTokens = inputTokens,
+        model = model,
+        ttsText = speech,
+        ttsError = if (speech == null) "Could not produce a short speech summary." else null,
+    )
+}
+
+private fun isShortSpeech(text: String): Boolean =
+    text.isNotBlank() && text.length <= 360 && text.trim().split(Regex("\\s+")).size <= 50
 
 fun combatNarrationStrategy(
     feedingMode: SupporterFeedingMode,
@@ -39,16 +68,19 @@ fun combatNarrationStrategy(
     summaryModel: LLModel,
     summaryParams: LLMParams,
     mainModel: String,
+    prepareSpeech: Boolean,
 ) = strategy<String, NarrationResult>(name = "combat_narration") {
+    val summarizeInput by node<NarrationRequest, SupporterSummaryInput> { request ->
+        SupporterSummaryInput(request.userInput, request.supporters)
+    }
+
     val summarizeDocuments by summarizeSupporterDocuments(summaryModel, summaryParams)
 
     val prepareRequest by node<String, NarrationRequest> { userInput ->
         storage.set(ORIGINAL_INPUT_KEY, userInput)
         NarrationRequest(userInput, resolveSupporters(attachments))
     }
-    val summarizeInput by node<NarrationRequest, SupporterSummaryInput> { request ->
-        SupporterSummaryInput(request.userInput, request.supporters)
-    }
+
     val prepareSummarizedRequest by node<String, NarrationRequest> { summary ->
         val originalInput = checkNotNull(storage.get(ORIGINAL_INPUT_KEY))
         NarrationRequest(
@@ -73,12 +105,22 @@ fun combatNarrationStrategy(
             }
             val response = requestLLMWithoutTools()
             val text = response.parts.filterIsInstance<MessagePart.Text>().joinToString("\n") { it.text }
-            check(text.isNotBlank()) { "Ollama returned an empty response." }
-            NarrationResult(
-                text = text,
-                inputTokens = response.metaInfo.inputTokensCount,
-                model = mainModel,
-            )
+            if (prepareSpeech) {
+                val result = parseNarrationResponse(text, response.metaInfo.inputTokensCount, mainModel)
+                rewritePrompt { current ->
+                    current.withMessages { messages ->
+                        messages.dropLast(1) + response.copy(parts = listOf(MessagePart.Text(result.text)))
+                    }
+                }
+                result
+            } else {
+                check(text.isNotBlank()) { "Ollama returned an empty response." }
+                NarrationResult(
+                    text = text,
+                    inputTokens = response.metaInfo.inputTokensCount,
+                    model = mainModel,
+                )
+            }
         }
     }
 

@@ -38,7 +38,8 @@ data class CompanionChatMessage(
 data class CompanionUiState(
     val connectionStatus: CompanionConnectionStatus = CompanionConnectionStatus.DISCONNECTED,
     val voiceState: CompanionVoiceState = CompanionVoiceState.IDLE,
-    val host: String = "10.0.2.2",
+    val isNarrating: Boolean = false,
+    val host: String = "192.168.0.29",
     val port: Int = 8766,
     val messages: List<CompanionChatMessage> = emptyList(),
     val partialTranscript: String = "",
@@ -55,6 +56,9 @@ data class CompanionUiState(
 class CompanionViewModel(context: Context) : ViewModel() {
 
     val webSocketClient = CompanionWebSocketClient()
+    private var activeNarrationId: String? = null
+    private val _uiState = MutableStateFlow(CompanionUiState())
+    val uiState: StateFlow<CompanionUiState> = _uiState.asStateFlow()
 
     val speechEngine = CompanionSpeechEngine(
         context = context,
@@ -66,15 +70,14 @@ class CompanionViewModel(context: Context) : ViewModel() {
         }
     )
 
-    private val _uiState = MutableStateFlow(CompanionUiState())
-    val uiState: StateFlow<CompanionUiState> = _uiState.asStateFlow()
-
     init {
         webSocketClient.connectionStatus
             .onEach { status ->
+                if (status != CompanionConnectionStatus.CONNECTED) activeNarrationId = null
                 _uiState.update {
                     it.copy(
                         connectionStatus = status,
+                        isNarrating = status == CompanionConnectionStatus.CONNECTED && it.isNarrating,
                         isConnectionConfigExpanded = if (status == CompanionConnectionStatus.CONNECTED) false else it.isConnectionConfigExpanded
                     )
                 }
@@ -85,6 +88,10 @@ class CompanionViewModel(context: Context) : ViewModel() {
             .onEach { message ->
                 handleIncomingMessage(message)
             }
+            .launchIn(viewModelScope)
+
+        webSocketClient.errors
+            .onEach { error -> _uiState.update { it.copy(errorMessage = error) } }
             .launchIn(viewModelScope)
 
         speechEngine.voiceState
@@ -168,7 +175,9 @@ class CompanionViewModel(context: Context) : ViewModel() {
                 partialTranscript = ""
             )
         }
-        webSocketClient.sendVoiceCommand(transcript)
+        webSocketClient.sendVoiceCommand(transcript) { error ->
+            _uiState.update { it.copy(errorMessage = error) }
+        }
     }
 
     private fun handleIncomingMessage(message: CompanionMessage) {
@@ -185,7 +194,40 @@ class CompanionViewModel(context: Context) : ViewModel() {
                     it.copy(messages = it.messages + assistantMessage)
                 }
                 val spokenText = message.ttsText ?: message.text
-                speechEngine.speak(spokenText, message.utteranceId ?: System.currentTimeMillis().toString())
+                speechEngine.speak(
+                    spokenText,
+                    message.utteranceId ?: UUID.randomUUID().toString(),
+                    enqueue = activeNarrationId != null,
+                )
+            }
+
+            is CompanionMessage.NarrationStarted -> {
+                activeNarrationId = message.requestId
+                val systemMessage = CompanionChatMessage(
+                    sender = MessageSender.SYSTEM,
+                    fullText = "Narration started.",
+                )
+                _uiState.update {
+                    it.copy(isNarrating = true, errorMessage = null, messages = it.messages + systemMessage)
+                }
+            }
+
+            is CompanionMessage.NarrationFinished -> {
+                val isCurrent = activeNarrationId == message.requestId || activeNarrationId == null
+                if (isCurrent) {
+                    activeNarrationId = null
+                }
+                val systemMessage = CompanionChatMessage(
+                    sender = MessageSender.SYSTEM,
+                    fullText = message.error?.let { "Narration ended: $it" } ?: "Narration finished.",
+                )
+                _uiState.update {
+                    it.copy(
+                        isNarrating = if (isCurrent) false else it.isNarrating,
+                        errorMessage = if (isCurrent) message.error ?: it.errorMessage else it.errorMessage,
+                        messages = it.messages + systemMessage,
+                    )
+                }
             }
 
             is CompanionMessage.EncounterStart -> {
