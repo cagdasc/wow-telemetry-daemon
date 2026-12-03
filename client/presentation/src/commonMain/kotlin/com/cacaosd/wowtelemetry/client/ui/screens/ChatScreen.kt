@@ -25,7 +25,9 @@ fun ChatScreen(
     onOpenCharacterSettings: () -> Unit,
     onNavigateAttachments: () -> Unit,
     setSupporterFeedingMode: (SupporterFeedingMode) -> Unit,
-    ask: (String) -> Unit
+    ask: (String) -> Unit,
+    selectEncounters: (Set<Long>?) -> Unit,
+    setFullEncounterDetail: (Boolean) -> Unit,
 ) {
     val listState = rememberLazyListState()
     val isPhrasingEvent = uiState.isPhrasingEvent
@@ -87,6 +89,11 @@ fun ChatScreen(
             isAnswering = uiState.isAnswering,
             isProcessingSession = uiState.isProcessingSession,
             error = uiState.askError,
+            encounters = uiState.encounterOptions,
+            selectedEncounterIds = uiState.selectedEncounterIds,
+            onSelectEncounters = selectEncounters,
+            fullEncounterDetail = uiState.fullEncounterDetail,
+            onFullEncounterDetailChange = setFullEncounterDetail,
             onAsk = ask,
         )
     }

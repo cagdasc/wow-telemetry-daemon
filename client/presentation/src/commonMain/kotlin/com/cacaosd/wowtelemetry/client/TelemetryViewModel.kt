@@ -7,6 +7,7 @@ import com.cacaosd.wowtelemetry.agent.strategy.NarrationResult
 import com.cacaosd.wowtelemetry.combatlog.CombatEventBatch
 import com.cacaosd.wowtelemetry.combatlog.CombatLogAnalyzer
 import com.cacaosd.wowtelemetry.combatlog.CombatPlayer
+import com.cacaosd.wowtelemetry.combatlog.EncounterOption
 import com.cacaosd.wowtelemetry.domain.CharacterProfile
 import com.cacaosd.wowtelemetry.domain.CharacterProfileRepository
 import com.cacaosd.wowtelemetry.domain.CombatEvent
@@ -64,7 +65,26 @@ data class CombatChatTurn(
     val batchEndTimestamp: String? = null,
     val eventCount: Int? = null,
     val question: String? = null,
+    val questionScope: String? = null,
 )
+
+fun EncounterOption.scopeLabel(): String {
+    val outcome = when {
+        endTimestamp == null -> "In progress or incomplete"
+        success == true -> "Kill"
+        success == false -> "Wipe"
+        else -> "Result unknown"
+    }
+    return "${name ?: "Unknown encounter"} · $startTimestamp · $outcome · Pull #$id"
+}
+
+internal fun toggleEncounterSelection(selected: Set<Long>?, id: Long): Set<Long>? {
+    val ids = selected.orEmpty()
+    return (if (id in ids) ids - id else ids + id).takeIf { it.isNotEmpty() }
+}
+
+internal fun encounterSelectionAvailable(selected: Set<Long>?, options: List<EncounterOption>): Boolean =
+    selected == null || selected.all { id -> options.any { it.id == id } }
 
 data class ContextUsage(val model: String, val inputTokens: Int?, val contextLength: Int?)
 
@@ -97,6 +117,7 @@ private sealed interface ConversationRequest {
         override val generation: Long,
         override val statistics: String,
         val question: String,
+        val scope: String,
     ) : ConversationRequest
 }
 
@@ -130,6 +151,9 @@ data class TelemetryUiState(
     val sessionMessageIsError: Boolean = false,
     val analyzedEvents: Long = 0,
     val players: List<CombatPlayer> = emptyList(),
+    val encounterOptions: List<EncounterOption> = emptyList(),
+    val selectedEncounterIds: Set<Long>? = null,
+    val fullEncounterDetail: Boolean = false,
     val isAnswering: Boolean = false,
     val askError: String? = null,
     val attachments: List<LogAttachment> = emptyList(),
@@ -247,7 +271,12 @@ class TelemetryViewModel(
                             )
 
                             is ConversationRequest.Question -> listOf(
-                                CombatChatTurn(role = "Assistant", content = result.text, question = request.question)
+                                CombatChatTurn(
+                                    role = "Assistant",
+                                    content = result.text,
+                                    question = request.question,
+                                    questionScope = request.scope,
+                                )
                             )
                         }
                         state.copy(
@@ -599,6 +628,9 @@ class TelemetryViewModel(
                 contextUsage = null,
                 analyzedEvents = 0,
                 players = emptyList(),
+                encounterOptions = emptyList(),
+                selectedEncounterIds = null,
+                fullEncounterDetail = false,
             )
         }
         combatEventNarrator.clearChat(previousSessionId)
@@ -758,6 +790,9 @@ class TelemetryViewModel(
                 latestBatch = null,
                 analyzedEvents = 0,
                 players = emptyList(),
+                encounterOptions = emptyList(),
+                selectedEncounterIds = null,
+                fullEncounterDetail = false,
                 selectedSession = null,
                 ingestMode = IngestMode.LIVE,
                 pendingFrames = 0,
@@ -791,7 +826,22 @@ class TelemetryViewModel(
 
     /** Answers from deterministic statistics; the LLM never sees raw log rows. */
     fun ask(question: String) {
-        enqueueQuestion(question)
+        enqueueQuestion(question)?.let { error -> _uiState.update { it.copy(askError = error) } }
+    }
+
+    fun selectEncounters(ids: Set<Long>?) {
+        val selected = ids?.takeIf { it.isNotEmpty() }?.toSet()
+        _uiState.update {
+            it.copy(
+                selectedEncounterIds = selected,
+                fullEncounterDetail = selected != null && it.fullEncounterDetail,
+                askError = null
+            )
+        }
+    }
+
+    fun setFullEncounterDetail(enabled: Boolean) {
+        _uiState.update { it.copy(fullEncounterDetail = enabled && it.selectedEncounterIds != null) }
     }
 
     private fun enqueueQuestion(question: String): String? {
@@ -808,7 +858,31 @@ class TelemetryViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             batchMutex.withLock {
                 if (generation == chatGeneration) {
-                    batchQueue.send(ConversationRequest.Question(generation, analyzer.summaryText(), text))
+                    val ids = state.selectedEncounterIds
+                    val selected = analyzer.encounterOptions.filter { ids != null && it.id in ids }
+                    if (!encounterSelectionAvailable(ids, analyzer.encounterOptions)) {
+                        _uiState.update {
+                            it.copy(
+                                isAnswering = false,
+                                askError = "A selected encounter is no longer available. Choose another scope."
+                            )
+                        }
+                        return@withLock
+                    }
+                    batchQueue.send(
+                        ConversationRequest.Question(
+                            generation = generation,
+                            statistics = analyzer.questionSummary(
+                                ids,
+                                unlimited = ids != null && state.fullEncounterDetail
+                            ),
+                            question = text,
+                            scope = if (ids == null) "All combat data" else {
+                                selected.joinToString("; ") { it.scopeLabel() } +
+                                        if (state.fullEncounterDetail) " (full retained detail)" else ""
+                            },
+                        )
+                    )
                 }
             }
         }
@@ -830,7 +904,9 @@ class TelemetryViewModel(
     }
 
     private fun publishAnalyzedEvents(count: Long = analyzer.eventCount) {
-        _uiState.update { it.copy(analyzedEvents = count, players = analyzer.players) }
+        _uiState.update {
+            it.copy(analyzedEvents = count, players = analyzer.players, encounterOptions = analyzer.encounterOptions)
+        }
     }
 
     fun saveNarrationSettings(settings: NarrationSettings) {
@@ -1050,6 +1126,7 @@ class TelemetryViewModel(
                     it.copy(
                         analyzedEvents = analyzer.eventCount,
                         players = analyzer.players,
+                        encounterOptions = analyzer.encounterOptions,
                         activeBatch = CombatEventBatch(
                             startTimestamp = batchStartTimestamp!!,
                             endTimestamp = event.timestamp,
@@ -1097,6 +1174,7 @@ class TelemetryViewModel(
                     phrasingError = null,
                     analyzedEvents = analyzer.eventCount,
                     players = analyzer.players,
+                    encounterOptions = analyzer.encounterOptions,
                 )
             }
             if (narrate && generation == chatGeneration) {

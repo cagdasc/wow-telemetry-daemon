@@ -77,10 +77,10 @@ kotlinx-coroutines-slf4j = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinx-coroutines-test" }
 
-platform-coroutines = { module = "com.github.cagdasc.multiplatform-shared:coroutines", version.ref = "multiplatform-shared" }
-platform-coroutines-di = { module = "com.github.cagdasc.multiplatform-shared:coroutines-di", version.ref = "multiplatform-shared" }
-platform-core = { module = "com.github.cagdasc.multiplatform-shared:core", version.ref = "multiplatform-shared" }
-platform-core-di = { module = "com.github.cagdasc.multiplatform-shared:core-di", version.ref = "multiplatform-shared" }
+platform-coroutines = { module = "com.github.cagdasc.kmp-platform-foundation:coroutines", version.ref = "multiplatform-shared" }
+platform-coroutines-di = { module = "com.github.cagdasc.kmp-platform-foundation:coroutines-di", version.ref = "multiplatform-shared" }
+platform-core = { module = "com.github.cagdasc.kmp-platform-foundation:core", version.ref = "multiplatform-shared" }
+platform-core-di = { module = "com.github.cagdasc.kmp-platform-foundation:core-di", version.ref = "multiplatform-shared" }
 
 # AI
 koog-agents = { module = "ai.koog:koog-agents", version.ref = "koog-version" }

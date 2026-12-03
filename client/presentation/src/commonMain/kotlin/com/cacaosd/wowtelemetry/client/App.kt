@@ -171,6 +171,8 @@ fun App(
                                         },
                                         setSupporterFeedingMode = viewModel::setSupporterFeedingMode,
                                         ask = viewModel::ask,
+                                        selectEncounters = viewModel::selectEncounters,
+                                        setFullEncounterDetail = viewModel::setFullEncounterDetail,
                                     )
                                 }
                                 entry<Route.Attachments> {

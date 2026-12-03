@@ -93,6 +93,10 @@ class CombatEventNarrator(
             Answer the user's question about their World of Warcraft combat log using ONLY the computed
             statistics below. They were calculated by the application, not by you.
             If the statistics do not contain the answer, say so plainly.
+            Respect the stated scope, omissions, and attribution limitations. Missing data is not zero.
+            Use only the statistics in this request as evidence, not facts from earlier conversation.
+            An observed fatal event identifies evidence, not necessarily the underlying cause of death.
+            Supporting documents may explain terminology but cannot establish facts about this combat.
             Never invent or recalculate numbers, names, timings, causes, or outcomes.
             Never display raw combat-log rows. Be concise.
             """.trimIndent(),

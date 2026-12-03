@@ -237,6 +237,13 @@ fun ChronicleCard(
             }
 
             turn.question?.let { question ->
+                turn.questionScope?.let { scope ->
+                    Text(
+                        text = "Scope: $scope",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ChronicleTextMuted,
+                    )
+                }
                 Text(
                     text = "You asked: $question",
                     style = MaterialTheme.typography.bodyMedium,
