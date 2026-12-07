@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -68,6 +69,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -108,8 +110,8 @@ fun CompanionScreen(
 ) {
     val listState = rememberLazyListState()
 
-    // Auto-scroll to bottom when new messages arrive
-    LaunchedEffect(state.messages.size) {
+    // Auto-scroll to bottom when new messages arrive or active bubble fills
+    LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.fullText) {
         if (state.messages.isNotEmpty()) {
             listState.animateScrollToItem(state.messages.size - 1)
         }
@@ -170,9 +172,8 @@ fun CompanionScreen(
         },
         bottomBar = {
             CompanionVoiceControlBar(
-                voiceState = if (state.isNarrating && state.voiceState == CompanionVoiceState.IDLE) {
-                    CompanionVoiceState.WAITING_FOR_DESKTOP
-                } else state.voiceState,
+                voiceState = state.voiceState,
+                isNarrating = state.isNarrating,
                 partialTranscript = state.partialTranscript,
                 hasAudioPermission = hasAudioPermission,
                 onStartListening = onStartListening,
@@ -341,6 +342,7 @@ fun CompanionScreen(
                             MessageSender.USER -> UserMessageBubble(message = message)
                             MessageSender.ASSISTANT -> AssistantMessageBubble(
                                 message = message,
+                                isNarrating = state.isNarrating,
                                 onToggleExpansion = { onToggleExpansion(message.id) },
                                 onReplay = { onReplayMessage(message) },
                             )
@@ -408,10 +410,12 @@ private fun UserMessageBubble(message: CompanionChatMessage) {
 @Composable
 private fun AssistantMessageBubble(
     message: CompanionChatMessage,
+    isNarrating: Boolean,
     onToggleExpansion: () -> Unit,
     onReplay: () -> Unit,
 ) {
     val hasDistinctSummary = !message.ttsSummary.isNullOrBlank() && message.ttsSummary != message.fullText
+    val canReplay = !isNarrating && !message.isNarrating && message.fullText.isNotBlank()
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -453,18 +457,37 @@ private fun AssistantMessageBubble(
                         }
                         IconButton(
                             onClick = onReplay,
+                            enabled = canReplay,
                             modifier = Modifier.size(24.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                 contentDescription = "Replay Speech",
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = if (canReplay) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                },
                                 modifier = Modifier.size(16.dp),
                             )
                         }
                     }
 
-                    // Spoken summary callout box if available
+                    if (message.isNarrating && message.fullText.isBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Narration started",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            ThreeDotLoadingAnimation()
+                        }
+                    } else {
+                        // Spoken summary callout box if available
                     if (hasDistinctSummary) {
                         Surface(
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
@@ -564,6 +587,7 @@ private fun AssistantMessageBubble(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
                     }
                 }
             }
@@ -682,8 +706,39 @@ private fun ConnectionConfigCard(
 }
 
 @Composable
+private fun ThreeDotLoadingAnimation(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "narration_dots")
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(3) { index ->
+            val progress by transition.animateFloat(
+                initialValue = 0.3f,
+                targetValue = 1.0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                    initialStartOffset = StartOffset(index * 150),
+                ),
+                label = "dot_$index",
+            )
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .scale(0.75f + 0.25f * progress)
+                    .alpha(progress)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+            )
+        }
+    }
+}
+
+@Composable
 private fun CompanionVoiceControlBar(
     voiceState: CompanionVoiceState,
+    isNarrating: Boolean,
     partialTranscript: String,
     hasAudioPermission: Boolean,
     onStartListening: () -> Unit,
@@ -783,6 +838,12 @@ private fun CompanionVoiceControlBar(
                     else -> MaterialTheme.colorScheme.primary
                 }
 
+                val isTtsActionEnabled = hasAudioPermission && (
+                        !isNarrating ||
+                                voiceState == CompanionVoiceState.SPEAKING ||
+                                voiceState == CompanionVoiceState.LISTENING
+                        )
+
                 Button(
                     onClick = {
                         when (voiceState) {
@@ -793,7 +854,7 @@ private fun CompanionVoiceControlBar(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = buttonColor),
                     shape = CircleShape,
-                    enabled = hasAudioPermission,
+                    enabled = isTtsActionEnabled,
                     modifier = Modifier
                         .size(64.dp)
                         .scale(if (isListening) pulseScale else 1.0f),

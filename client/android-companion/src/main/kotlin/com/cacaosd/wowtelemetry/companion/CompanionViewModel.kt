@@ -29,6 +29,8 @@ data class CompanionChatMessage(
     val ttsSummary: String? = null,
     val timestamp: Long = System.currentTimeMillis(),
     val isExpanded: Boolean = false,
+    val narrationRequestId: String? = null,
+    val isNarrating: Boolean = false,
 ) {
     /** Messages longer than 140 characters or with a distinct short summary are collapsible. */
     val isCollapsible: Boolean
@@ -74,11 +76,23 @@ class CompanionViewModel(context: Context) : ViewModel() {
         webSocketClient.connectionStatus
             .onEach { status ->
                 if (status != CompanionConnectionStatus.CONNECTED) activeNarrationId = null
-                _uiState.update {
-                    it.copy(
+                _uiState.update { state ->
+                    val connected = status == CompanionConnectionStatus.CONNECTED
+                    state.copy(
                         connectionStatus = status,
-                        isNarrating = status == CompanionConnectionStatus.CONNECTED && it.isNarrating,
-                        isConnectionConfigExpanded = if (status == CompanionConnectionStatus.CONNECTED) false else it.isConnectionConfigExpanded
+                        isNarrating = connected && state.isNarrating,
+                        isConnectionConfigExpanded = if (connected) false else state.isConnectionConfigExpanded,
+                        messages = if (connected) {
+                            state.messages
+                        } else {
+                            state.messages.mapNotNull { msg ->
+                                when {
+                                    msg.isNarrating && msg.fullText.isBlank() -> null
+                                    msg.isNarrating -> msg.copy(isNarrating = false)
+                                    else -> msg
+                                }
+                            }
+                        },
                     )
                 }
             }
@@ -183,15 +197,36 @@ class CompanionViewModel(context: Context) : ViewModel() {
     private fun handleIncomingMessage(message: CompanionMessage) {
         when (message) {
             is CompanionMessage.TtsSpeak -> {
-                val assistantMessage = CompanionChatMessage(
-                    sender = MessageSender.ASSISTANT,
-                    fullText = message.text,
-                    ttsSummary = message.ttsText,
-                    timestamp = message.timestamp,
-                    isExpanded = false,
-                )
-                _uiState.update {
-                    it.copy(messages = it.messages + assistantMessage)
+                _uiState.update { state ->
+                    val targetIndex = activeNarrationId?.let { reqId ->
+                        state.messages.indexOfLast {
+                            it.sender == MessageSender.ASSISTANT &&
+                                    it.narrationRequestId == reqId &&
+                                    it.fullText.isBlank()
+                        }
+                    } ?: -1
+                    val updatedMessages = if (targetIndex >= 0) {
+                        state.messages.toMutableList().apply {
+                            this[targetIndex] = this[targetIndex].copy(
+                                fullText = message.text,
+                                ttsSummary = message.ttsText,
+                                timestamp = message.timestamp,
+                                isExpanded = false,
+                                isNarrating = false,
+                            )
+                        }
+                    } else {
+                        state.messages + CompanionChatMessage(
+                            sender = MessageSender.ASSISTANT,
+                            fullText = message.text,
+                            ttsSummary = message.ttsText,
+                            timestamp = message.timestamp,
+                            isExpanded = false,
+                            narrationRequestId = activeNarrationId,
+                            isNarrating = false,
+                        )
+                    }
+                    state.copy(messages = updatedMessages)
                 }
                 val spokenText = message.ttsText ?: message.text
                 speechEngine.speak(
@@ -203,12 +238,14 @@ class CompanionViewModel(context: Context) : ViewModel() {
 
             is CompanionMessage.NarrationStarted -> {
                 activeNarrationId = message.requestId
-                val systemMessage = CompanionChatMessage(
-                    sender = MessageSender.SYSTEM,
-                    fullText = "Narration started.",
+                val narrationBubble = CompanionChatMessage(
+                    sender = MessageSender.ASSISTANT,
+                    fullText = "",
+                    narrationRequestId = message.requestId,
+                    isNarrating = true,
                 )
                 _uiState.update {
-                    it.copy(isNarrating = true, errorMessage = null, messages = it.messages + systemMessage)
+                    it.copy(isNarrating = true, errorMessage = null, messages = it.messages + narrationBubble)
                 }
             }
 
@@ -217,15 +254,26 @@ class CompanionViewModel(context: Context) : ViewModel() {
                 if (isCurrent) {
                     activeNarrationId = null
                 }
-                val systemMessage = CompanionChatMessage(
-                    sender = MessageSender.SYSTEM,
-                    fullText = message.error?.let { "Narration ended: $it" } ?: "Narration finished.",
-                )
-                _uiState.update {
-                    it.copy(
-                        isNarrating = if (isCurrent) false else it.isNarrating,
-                        errorMessage = if (isCurrent) message.error ?: it.errorMessage else it.errorMessage,
-                        messages = it.messages + systemMessage,
+                _uiState.update { state ->
+                    val updatedMessages = state.messages.mapNotNull { msg ->
+                        if (msg.narrationRequestId == message.requestId) {
+                            when {
+                                msg.fullText.isBlank() && message.error != null -> msg.copy(
+                                    fullText = "Narration ended: ${message.error}",
+                                    isNarrating = false,
+                                )
+
+                                msg.fullText.isBlank() -> null
+                                else -> msg.copy(isNarrating = false)
+                            }
+                        } else {
+                            msg
+                        }
+                    }
+                    state.copy(
+                        isNarrating = if (isCurrent) false else state.isNarrating,
+                        errorMessage = if (isCurrent) message.error ?: state.errorMessage else state.errorMessage,
+                        messages = updatedMessages,
                     )
                 }
             }
