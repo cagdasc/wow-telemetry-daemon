@@ -19,6 +19,7 @@ import com.cacaosd.wowtelemetry.domain.LogAttachmentRepository
 import com.cacaosd.wowtelemetry.domain.ProcessCombatEventUseCase
 import com.cacaosd.wowtelemetry.domain.agent.CombatNarrator
 import com.cacaosd.wowtelemetry.domain.agent.NarrationResult
+import com.cacaosd.wowtelemetry.domain.companion.CompanionMessage
 import com.cacaosd.wowtelemetry.domain.companion.CompanionServerController
 import com.cacaosd.wowtelemetry.domain.companion.CompanionServerStatus
 import com.cacaosd.wowtelemetry.domain.logging.logClientError
@@ -45,6 +46,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -322,7 +325,10 @@ class TelemetryViewModel(
                     }
                 }
             } finally {
-                companionServerController.sendNarrationFinished(narrationId, companionError)
+                companionServerController.sendNarrationFinished(
+                    narrationId,
+                    if (generation == chatGeneration) companionError else null,
+                )
                 if (activeResponse === response) activeResponse = null
                 if (generation == chatGeneration) {
                     _uiState.update {
@@ -392,6 +398,36 @@ class TelemetryViewModel(
             companionServerController.status.collect { status ->
                 _uiState.update { it.copy(companionServerStatus = status) }
             }
+        }
+        viewModelScope.launch {
+            uiState.map { state ->
+                CompanionMessage.StateSnapshot(
+                    messages = state.chatHistory.mapNotNull { turn ->
+                        when (turn.role) {
+                            "Assistant" -> CompanionMessage.ChatMessage("assistant", turn.content)
+                            "User" if turn.question != null ->
+                                CompanionMessage.ChatMessage("user", turn.content)
+
+                            else -> null
+                        }
+                    },
+                    encounters = state.encounterOptions.map {
+                        CompanionMessage.Encounter(it.id, it.scopeLabel())
+                    },
+                    selectedEncounterIds = state.selectedEncounterIds?.sorted(),
+                    players = state.players.map {
+                        CompanionMessage.Player(it.guid, it.name, it.className, it.specName)
+                    },
+                    localPlayerName = state.profile?.characterName,
+                    daemonStatus = state.daemonConnection.status.name,
+                    hasActiveBatch = state.activeBatch != null,
+                    analyzedEvents = state.analyzedEvents,
+                    isAnswering = state.isAnswering,
+                    isPhrasingEvent = state.isPhrasingEvent,
+                    isProcessing = state.isProcessingSession,
+                    error = state.askError ?: state.phrasingError,
+                )
+            }.distinctUntilChanged().collect(companionServerController::updateState)
         }
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -777,6 +813,7 @@ class TelemetryViewModel(
         val previousSessionId = sessionId(chatGeneration)
         chatGeneration++
         activeResponse?.cancel()
+        companionServerController.sendStopToCompanion()
         stopRequested = true
         _uiState.update {
             it.copy(
@@ -854,7 +891,13 @@ class TelemetryViewModel(
             state.isProcessingSession -> return "Combat data is still being processed."
         }
         val generation = chatGeneration
-        _uiState.update { it.copy(isAnswering = true, askError = null) }
+        _uiState.update {
+            it.copy(
+                isAnswering = true,
+                askError = null,
+                chatHistory = it.chatHistory + CombatChatTurn(role = "User", content = text, question = text),
+            )
+        }
         viewModelScope.launch(Dispatchers.IO) {
             batchMutex.withLock {
                 if (generation == chatGeneration) {
@@ -890,7 +933,20 @@ class TelemetryViewModel(
     }
 
     fun startCompanionServer(port: Int = 8766) {
-        companionServerController.start(port = port) { text ->
+        companionServerController.setClearViewHandler {
+            withContext(Dispatchers.Main.immediate) { clearView() }
+        }
+        companionServerController.setEncounterSelectionHandler { ids ->
+            withContext(Dispatchers.Main.immediate) {
+                if (ids != null && !encounterSelectionAvailable(ids.toSet(), _uiState.value.encounterOptions)) {
+                    "A selected encounter is no longer available. Choose another scope."
+                } else {
+                    selectEncounters(ids?.toSet())
+                    null
+                }
+            }
+        }
+        companionServerController.start(port = port, host = "0.0.0.0") { text ->
             withContext(Dispatchers.Main.immediate) { enqueueQuestion(text) }
         }
     }
@@ -1193,6 +1249,7 @@ class TelemetryViewModel(
         batchWatchdog?.cancel()
         activeResponse?.cancel()
         batchQueue.close()
+        companionServerController.stop()
         sessionStore.finishRecording()
         super.onCleared()
     }

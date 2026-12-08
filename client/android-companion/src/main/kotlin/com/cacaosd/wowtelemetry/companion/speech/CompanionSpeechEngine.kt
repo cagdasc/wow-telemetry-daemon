@@ -24,6 +24,7 @@ enum class CompanionVoiceState {
 class CompanionSpeechEngine(
     private val context: Context,
     private val onFinalTranscript: (String) -> Unit,
+    private val onRecognitionError: (String) -> Unit,
     private val onError: (String) -> Unit,
 ) : TextToSpeech.OnInitListener {
 
@@ -50,7 +51,7 @@ class CompanionSpeechEngine(
 
     private fun initializeSpeechRecognizer() {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            onError("Speech recognition is not available on this device.")
+            onRecognitionError("Speech recognition is not available on this device.")
             return
         }
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext).apply {
@@ -87,7 +88,8 @@ class CompanionSpeechEngine(
                         else -> "Speech recognition error ($error)"
                     }
                     _voiceState.value = CompanionVoiceState.ERROR
-                    onError(message)
+                    _partialText.value = ""
+                    onRecognitionError(message)
                     flushDeferredSpeech()
                 }
 
@@ -102,7 +104,7 @@ class CompanionSpeechEngine(
                     if (transcript.isNotEmpty()) {
                         onFinalTranscript(transcript)
                     } else {
-                        onError("No speech recognized")
+                        onRecognitionError("No speech recognized")
                     }
                     flushDeferredSpeech()
                 }
@@ -168,12 +170,12 @@ class CompanionSpeechEngine(
 
     fun startListening() {
         if (recognitionActive) {
-            onError("Speech recognition is still processing.")
+            onRecognitionError("Speech recognition is still processing.")
             return
         }
         val recognizer = speechRecognizer
         if (recognizer == null) {
-            onError("Speech recognition is not available on this device.")
+            onRecognitionError("Speech recognition is not available on this device.")
             return
         }
         stopTts() // Stop any ongoing TTS playback
@@ -191,7 +193,7 @@ class CompanionSpeechEngine(
         } catch (e: Exception) {
             recognitionActive = false
             _voiceState.value = CompanionVoiceState.ERROR
-            onError("Failed to start speech recognition: ${e.message}")
+            onRecognitionError("Failed to start speech recognition: ${e.message}")
         }
     }
 
@@ -205,7 +207,7 @@ class CompanionSpeechEngine(
                 recognitionActive = false
                 recognitionStopping = false
                 _voiceState.value = CompanionVoiceState.ERROR
-                onError("Failed to stop speech recognition: ${error.message}")
+                onRecognitionError("Failed to stop speech recognition: ${error.message}")
                 flushDeferredSpeech()
             }
         }

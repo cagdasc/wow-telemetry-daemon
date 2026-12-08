@@ -35,6 +35,9 @@ class CompanionServerControllerImpl : CompanionServerController {
     private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
     private val sessions = Collections.newSetFromMap(ConcurrentHashMap<DefaultWebSocketServerSession, Boolean>())
     private var onVoiceCommandCallback: (suspend (String) -> String?)? = null
+    private var onEncounterSelection: (suspend (List<Long>?) -> String?)? = null
+    private var onClearView: (suspend () -> Unit)? = null
+    private val currentState = MutableStateFlow<CompanionMessage.StateSnapshot?>(null)
 
     private val _status = MutableStateFlow(CompanionServerStatus())
     override val status: StateFlow<CompanionServerStatus> = _status.asStateFlow()
@@ -59,16 +62,23 @@ class CompanionServerControllerImpl : CompanionServerController {
         }
     }
 
-    override fun start(port: Int, onVoiceCommand: suspend (String) -> String?) {
+    override fun start(port: Int, host: String, onVoiceCommand: suspend (String) -> String?) {
         if (_status.value.isRunning) return
         onVoiceCommandCallback = onVoiceCommand
         try {
-            server = embeddedServer(CIO, port = port) {
+            server = embeddedServer(CIO, host = host, port = port) {
                 install(WebSockets)
                 routing {
                     webSocket("/companion") {
                         sessions.add(this)
                         updateClientCount()
+                        val stateSender = launch {
+                            currentState.collect { state ->
+                                if (state != null) {
+                                    send(json.encodeToString(CompanionMessage.serializer(), state))
+                                }
+                            }
+                        }
                         try {
                             for (frame in incoming) {
                                 if (frame is Frame.Text) {
@@ -83,7 +93,7 @@ class CompanionServerControllerImpl : CompanionServerController {
                                         _status.update { it.copy(error = "Could not handle companion message: ${error.message}") }
                                         check(
                                             this@CompanionServerControllerImpl.outgoing.trySend(
-                                                CompanionMessage.StatusInfo("Could not process the voice command.") to listOf(
+                                                CompanionMessage.StatusInfo("Could not process the companion request.") to listOf(
                                                     this
                                                 )
                                             ).isSuccess
@@ -92,6 +102,7 @@ class CompanionServerControllerImpl : CompanionServerController {
                                 }
                             }
                         } finally {
+                            stateSender.cancel()
                             sessions.remove(this)
                             updateClientCount()
                         }
@@ -110,6 +121,18 @@ class CompanionServerControllerImpl : CompanionServerController {
         server = null
         sessions.clear()
         _status.value = CompanionServerStatus(isRunning = false)
+    }
+
+    override fun setEncounterSelectionHandler(handler: suspend (List<Long>?) -> String?) {
+        onEncounterSelection = handler
+    }
+
+    override fun setClearViewHandler(handler: suspend () -> Unit) {
+        onClearView = handler
+    }
+
+    override fun updateState(state: CompanionMessage.StateSnapshot) {
+        currentState.value = state
     }
 
     override fun sendTextToCompanion(text: String, ttsText: String?) {
@@ -145,6 +168,27 @@ class CompanionServerControllerImpl : CompanionServerController {
                     check(outgoing.trySend(CompanionMessage.StatusInfo(error) to listOf(session)).isSuccess) {
                         "Companion message queue is closed."
                     }
+                }
+            }
+
+            is CompanionMessage.SelectEncounters -> {
+                val error = onEncounterSelection?.invoke(msg.ids)
+                    ?: if (onEncounterSelection == null) "Encounter selection is unavailable." else null
+                if (error != null) {
+                    check(outgoing.trySend(CompanionMessage.StatusInfo(error) to listOf(session)).isSuccess) {
+                        "Companion message queue is closed."
+                    }
+                }
+            }
+
+            CompanionMessage.ClearView -> {
+                val handler = onClearView
+                if (handler == null) {
+                    check(outgoing.trySend(CompanionMessage.StatusInfo("Clear view is unavailable.") to listOf(session)).isSuccess) {
+                        "Companion message queue is closed."
+                    }
+                } else {
+                    handler()
                 }
             }
 

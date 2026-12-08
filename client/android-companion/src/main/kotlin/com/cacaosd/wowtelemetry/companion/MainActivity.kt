@@ -77,6 +77,8 @@ class MainActivity : ComponentActivity() {
                     onReplayMessage = viewModel::replayMessage,
                     onClearMessages = viewModel::clearMessages,
                     onDismissError = viewModel::clearError,
+                    onSendMessage = viewModel::sendMessage,
+                    onSelectEncounters = viewModel::selectEncounters,
                 )
             }
         }

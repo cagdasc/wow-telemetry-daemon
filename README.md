@@ -4,7 +4,7 @@ Out-of-process telemetry and companion ecosystem for World of Warcraft combat lo
 
 ```
 WoWCombatLog.txt ──► Rust Daemon ──WebSocket──► Kotlin Client ──► Android Companion
-                     (parse & stream)           (analyze & narrate)  (TTS voice alerts)
+                     (parse & stream)           (analyze & narrate)  (chat & voice)
 ```
 
 ## Components
@@ -19,8 +19,7 @@ WoWCombatLog.txt ──► Rust Daemon ──WebSocket──► Kotlin Client �
 | Module | Platform | Purpose |
 |--------|----------|---------|
 | `:desktopApp` | Desktop/JVM | Main client — connects to daemon, runs combat analysis, Spring AI/Ollama narration, Room databases, and companion WebSocket server |
-| `:androidApp` | Android (SDK 37) | Full Android client with LAN daemon connectivity and `ACCESS_LOCAL_NETWORK` permission handling |
-| `:android-companion` | Android | Lightweight companion — receives narration over LAN from desktop client and plays TTS audio alerts |
+| `:android-companion` | Android | Companion for shared chat, encounter selection, and voice interaction with the desktop client |
 | `:data:websocket` | KMP shared | Centralized `ManagedWebSocketClient` with exponential backoff reconnection and one-shot command execution |
 
 The WebSocket protocol is the contract connecting all components. See the [protocol specification](#websocket-protocol) below.
@@ -33,7 +32,7 @@ The WebSocket protocol is the contract connecting all components. See the [proto
 - **Combat analysis** — deterministic damage, healing, interrupt, and death tracking via `CombatLogAnalyzer`
 - **LLM narration** — Ollama model discovery, custom temperature, batch-flush strategies (silence watchdog / flush-on-disconnect)
 - **Session storage** — Room-backed local sessions with replay capability
-- **Android Companion** — live TTS voice narration over LAN
+- **Android Companion** — shared chat and encounter selection, text and voice questions, and TTS narration over LAN
 - **Mock streaming** — Python test harness for exercising clients without a live WoW log
 - **Cross-platform launchers** — interactive shell/batch/PowerShell scripts for Linux, macOS, and Windows
 
@@ -108,7 +107,15 @@ WOW_TELEMETRY_WS_URL=ws://192.168.1.50:8765 ./gradlew :desktopApp:run
 cd client && ./gradlew :android-companion:installDebug
 ```
 
-Enter the desktop client's LAN IP and companion port to start live TTS voice announcements.
+Connect the desktop client to the daemon and start the companion server in desktop Settings.
+Enter the desktop client's LAN IP and companion port in the Android app. Chat and encounter selection
+are shared with the desktop; reconnecting restores the current in-memory conversation.
+Clearing the shared view resets chat and analyzed combat data on the desktop and companions, without
+deleting saved recordings or the daemon log.
+
+The companion server listens on all interfaces without authentication or encryption. Start it only on a
+trusted LAN. On systems with a supported system tray, closing the desktop window keeps the runtime
+running; use the tray menu to restore the window or quit. Without a system tray, closing the window exits.
 
 ### 4. Mock Event Stream (testing without WoW)
 
@@ -193,8 +200,7 @@ wow-telemetry/
 │   └── sample_log/            # Sample combat log files for testing
 ├── client/                    # Kotlin Multiplatform client suite
 │   ├── desktopApp/            # Desktop JVM application
-│   ├── androidApp/            # Full Android application
-│   ├── android-companion/     # Android TTS companion
+│   ├── android-companion/     # Android chat and voice companion
 │   ├── domain/                # Domain models and contracts
 │   ├── data/                  # Data layer
 │   │   ├── network/           # WebSocket transport and DTOs

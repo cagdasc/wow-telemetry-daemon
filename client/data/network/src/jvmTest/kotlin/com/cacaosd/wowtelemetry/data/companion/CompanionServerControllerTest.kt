@@ -20,6 +20,69 @@ import kotlin.test.assertIs
 
 class CompanionServerControllerTest {
     @Test
+    fun sendsCurrentStateOnConnectionAndHandlesSelection() = runBlocking {
+        val port = ServerSocket(0).use { it.localPort }
+        val server = CompanionServerControllerImpl()
+        val json = Json { ignoreUnknownKeys = true }
+        val client = HttpClient(CIO) { install(WebSockets) }
+        val initial = CompanionMessage.StateSnapshot(
+            encounters = listOf(CompanionMessage.Encounter(7, "Boss")),
+            analyzedEvents = 10,
+        )
+        server.updateState(initial)
+        server.setEncounterSelectionHandler { ids ->
+            if (ids == listOf(7L)) {
+                server.updateState(initial.copy(selectedEncounterIds = ids))
+                null
+            } else {
+                "Unknown encounter."
+            }
+            server.setClearViewHandler {
+                server.updateState(CompanionMessage.StateSnapshot())
+            }
+        }
+        server.start(port) { null }
+        try {
+            withTimeout(10_000) {
+                client.webSocket(host = "127.0.0.1", port = port, path = "/companion") {
+                    suspend fun receiveMessage(): CompanionMessage =
+                        json.decodeFromString(
+                            CompanionMessage.serializer(),
+                            (incoming.receive() as Frame.Text).readText(),
+                        )
+                    assertEquals(initial, receiveMessage())
+                    send(
+                        json.encodeToString(
+                            CompanionMessage.serializer(),
+                            CompanionMessage.SelectEncounters(listOf(7))
+                        )
+                    )
+                    assertEquals(initial.copy(selectedEncounterIds = listOf(7)), receiveMessage())
+                    send(
+                        json.encodeToString(
+                            CompanionMessage.serializer(),
+                            CompanionMessage.SelectEncounters(listOf(8))
+                        )
+                    )
+                    assertEquals(CompanionMessage.StatusInfo("Unknown encounter."), receiveMessage())
+                    send(json.encodeToString(CompanionMessage.serializer(), CompanionMessage.ClearView))
+                    assertEquals(CompanionMessage.StateSnapshot(), receiveMessage())
+                }
+                client.webSocket(host = "127.0.0.1", port = port, path = "/companion") {
+                    val state = json.decodeFromString(
+                        CompanionMessage.serializer(),
+                        (incoming.receive() as Frame.Text).readText(),
+                    )
+                    assertEquals(CompanionMessage.StateSnapshot(), state)
+                }
+            }
+        } finally {
+            client.close()
+            server.stop()
+        }
+    }
+
+    @Test
     fun deliversNarrationEventsAndReportsRejectedVoiceCommands() = runBlocking {
         val port = ServerSocket(0).use { it.localPort }
         val server = CompanionServerControllerImpl()

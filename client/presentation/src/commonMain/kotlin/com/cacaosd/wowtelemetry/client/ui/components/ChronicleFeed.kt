@@ -36,6 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +68,7 @@ import kotlinx.coroutines.launch
 fun ChronicleFeed(
     assistantTurns: List<CombatChatTurn>,
     isPhrasingEvent: Boolean,
+    isAnswering: Boolean,
     phrasingError: String?,
     listState: LazyListState,
     isConnected: Boolean,
@@ -78,7 +82,7 @@ fun ChronicleFeed(
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
     ) {
-        if (assistantTurns.isEmpty() && !isPhrasingEvent && phrasingError == null) {
+        if (assistantTurns.isEmpty() && !isPhrasingEvent && !isAnswering && phrasingError == null) {
             EmptyChronicleState(
                 isConnected = isConnected,
                 characterProfile = characterProfile,
@@ -102,6 +106,12 @@ fun ChronicleFeed(
                 if (isPhrasingEvent) {
                     item {
                         PhrasingLoadingCard()
+                    }
+                }
+
+                if (isAnswering) {
+                    item {
+                        PhrasingLoadingCard(isAnswering = true)
                     }
                 }
 
@@ -265,9 +275,9 @@ fun ChronicleCard(
 }
 
 @Composable
-fun PhrasingLoadingCard() {
+fun PhrasingLoadingCard(isAnswering: Boolean = false) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         color = ChronicleSurfaceElevated,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, ChronicleArcane.copy(alpha = 0.4f)),
@@ -284,13 +294,14 @@ fun PhrasingLoadingCard() {
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "The narrator is weaving the next passage…",
+                    text = if (isAnswering) "Thinking about your question…" else "The narrator is weaving the next passage…",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                     color = ChronicleArcane,
                 )
                 Text(
-                    text = "Distilling combat events with your character profile and local LLM",
+                    text = if (isAnswering) "Preparing an answer from the selected combat data"
+                    else "Distilling combat events with your character profile and local LLM",
                     style = MaterialTheme.typography.labelSmall,
                     color = ChronicleTextMuted,
                 )

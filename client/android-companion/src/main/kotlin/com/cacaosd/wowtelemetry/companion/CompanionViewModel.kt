@@ -44,6 +44,16 @@ data class CompanionUiState(
     val host: String = "192.168.0.29",
     val port: Int = 8766,
     val messages: List<CompanionChatMessage> = emptyList(),
+    val hasSharedState: Boolean = false,
+    val encounters: List<CompanionMessage.Encounter> = emptyList(),
+    val selectedEncounterIds: List<Long>? = null,
+    val players: List<CompanionMessage.Player> = emptyList(),
+    val localPlayerName: String? = null,
+    val daemonStatus: String? = null,
+    val hasActiveBatch: Boolean = false,
+    val analyzedEvents: Long = 0,
+    val isAnswering: Boolean = false,
+    val isProcessing: Boolean = false,
     val partialTranscript: String = "",
     val errorMessage: String? = null,
     val isConnectionConfigExpanded: Boolean = false,
@@ -59,6 +69,7 @@ class CompanionViewModel(context: Context) : ViewModel() {
 
     val webSocketClient = CompanionWebSocketClient()
     private var activeNarrationId: String? = null
+    private var hasSnapshot = false
     private val _uiState = MutableStateFlow(CompanionUiState())
     val uiState: StateFlow<CompanionUiState> = _uiState.asStateFlow()
 
@@ -67,20 +78,28 @@ class CompanionViewModel(context: Context) : ViewModel() {
         onFinalTranscript = { transcript ->
             handleFinalTranscript(transcript)
         },
+        onRecognitionError = { err ->
+            _uiState.update { it.copy(errorMessage = err) }
+        },
         onError = { err ->
             _uiState.update { it.copy(errorMessage = err) }
-        }
+        },
     )
 
     init {
         webSocketClient.connectionStatus
             .onEach { status ->
-                if (status != CompanionConnectionStatus.CONNECTED) activeNarrationId = null
+                if (status != CompanionConnectionStatus.CONNECTED) {
+                    activeNarrationId = null
+                    hasSnapshot = false
+                }
                 _uiState.update { state ->
                     val connected = status == CompanionConnectionStatus.CONNECTED
                     state.copy(
                         connectionStatus = status,
                         isNarrating = connected && state.isNarrating,
+                        isAnswering = connected && state.isAnswering,
+                        hasSharedState = connected && state.hasSharedState,
                         isConnectionConfigExpanded = if (connected) false else state.isConnectionConfigExpanded,
                         messages = if (connected) {
                             state.messages
@@ -160,7 +179,9 @@ class CompanionViewModel(context: Context) : ViewModel() {
     }
 
     fun clearMessages() {
-        _uiState.update { it.copy(messages = emptyList()) }
+        webSocketClient.clearView { error ->
+            _uiState.update { it.copy(errorMessage = error) }
+        }
     }
 
     fun toggleMessageExpansion(messageId: String) {
@@ -178,6 +199,17 @@ class CompanionViewModel(context: Context) : ViewModel() {
         speechEngine.speak(speechText, "replay-${message.id}-${System.currentTimeMillis()}")
     }
 
+    fun sendMessage(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isNotEmpty()) handleFinalTranscript(trimmed)
+    }
+
+    fun selectEncounters(ids: List<Long>?) {
+        webSocketClient.selectEncounters(ids) { error ->
+            _uiState.update { it.copy(errorMessage = error) }
+        }
+    }
+
     private fun handleFinalTranscript(transcript: String) {
         val userMessage = CompanionChatMessage(
             sender = MessageSender.USER,
@@ -185,7 +217,7 @@ class CompanionViewModel(context: Context) : ViewModel() {
         )
         _uiState.update {
             it.copy(
-                messages = it.messages + userMessage,
+                messages = if (hasSnapshot) it.messages else it.messages + userMessage,
                 partialTranscript = ""
             )
         }
@@ -196,8 +228,38 @@ class CompanionViewModel(context: Context) : ViewModel() {
 
     private fun handleIncomingMessage(message: CompanionMessage) {
         when (message) {
-            is CompanionMessage.TtsSpeak -> {
+            is CompanionMessage.StateSnapshot -> {
+                hasSnapshot = true
                 _uiState.update { state ->
+                    state.copy(
+                        messages = message.messages.mapIndexed { index, item ->
+                            CompanionChatMessage(
+                                id = "shared-$index",
+                                sender = if (item.role == "user") MessageSender.USER else MessageSender.ASSISTANT,
+                                fullText = item.text,
+                                timestamp = 0,
+                                isExpanded = state.messages.firstOrNull { it.id == "shared-$index" }?.isExpanded
+                                    ?: false,
+                            )
+                        },
+                        hasSharedState = true,
+                        encounters = message.encounters,
+                        selectedEncounterIds = message.selectedEncounterIds,
+                        players = message.players,
+                        localPlayerName = message.localPlayerName,
+                        daemonStatus = message.daemonStatus,
+                        hasActiveBatch = message.hasActiveBatch,
+                        analyzedEvents = message.analyzedEvents,
+                        isAnswering = message.isAnswering,
+                        isNarrating = message.isPhrasingEvent,
+                        isProcessing = message.isProcessing,
+                        errorMessage = message.error ?: state.errorMessage,
+                    )
+                }
+            }
+
+            is CompanionMessage.TtsSpeak -> {
+                if (!hasSnapshot) _uiState.update { state ->
                     val targetIndex = activeNarrationId?.let { reqId ->
                         state.messages.indexOfLast {
                             it.sender == MessageSender.ASSISTANT &&
@@ -245,7 +307,11 @@ class CompanionViewModel(context: Context) : ViewModel() {
                     isNarrating = true,
                 )
                 _uiState.update {
-                    it.copy(isNarrating = true, errorMessage = null, messages = it.messages + narrationBubble)
+                    it.copy(
+                        isNarrating = if (hasSnapshot) it.isNarrating else true,
+                        errorMessage = null,
+                        messages = if (hasSnapshot) it.messages else it.messages + narrationBubble,
+                    )
                 }
             }
 
@@ -271,7 +337,7 @@ class CompanionViewModel(context: Context) : ViewModel() {
                         }
                     }
                     state.copy(
-                        isNarrating = if (isCurrent) false else state.isNarrating,
+                        isNarrating = if (isCurrent && !hasSnapshot) false else state.isNarrating,
                         errorMessage = if (isCurrent) message.error ?: state.errorMessage else state.errorMessage,
                         messages = updatedMessages,
                     )

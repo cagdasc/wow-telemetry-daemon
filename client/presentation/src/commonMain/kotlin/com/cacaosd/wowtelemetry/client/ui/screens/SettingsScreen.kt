@@ -741,7 +741,8 @@ fun CompanionServerCard(
             }
 
             Text(
-                text = "Accepts hands-free voice commands and sends spoken summary playback (TTS) over WebSockets.",
+                text = "Shares chat and encounter selection with companions on your network. " +
+                        "Connections are unencrypted and unauthenticated; start only on a trusted LAN.",
                 style = MaterialTheme.typography.bodySmall,
                 color = ChronicleTextMuted,
             )
@@ -776,7 +777,7 @@ fun CompanionServerCard(
                         colors = ButtonDefaults.buttonColors(containerColor = ChronicleGold),
                         modifier = Modifier.weight(0.5f),
                     ) {
-                        Text("Start Server", color = Color.Black)
+                        Text("Enable LAN", color = Color.Black)
                     }
                 }
             }

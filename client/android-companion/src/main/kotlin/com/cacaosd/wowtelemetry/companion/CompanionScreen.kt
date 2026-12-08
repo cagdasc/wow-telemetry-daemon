@@ -24,17 +24,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
@@ -44,35 +51,52 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.RecordVoiceOver
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,6 +108,7 @@ import com.cacaosd.wowtelemetry.companion.theme.ChronicleError
 import com.cacaosd.wowtelemetry.companion.theme.ChronicleSuccess
 import com.cacaosd.wowtelemetry.companion.theme.ChronicleTextMuted
 import com.cacaosd.wowtelemetry.companion.theme.ChronicleWarning
+import com.cacaosd.wowtelemetry.domain.companion.CompanionMessage
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -106,15 +131,36 @@ fun CompanionScreen(
     onReplayMessage: (CompanionChatMessage) -> Unit,
     onClearMessages: () -> Unit,
     onDismissError: () -> Unit,
+    onSendMessage: (String) -> Unit,
+    onSelectEncounters: (List<Long>?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
+    var previousMessageCount by remember { mutableIntStateOf(0) }
+    var draft by rememberSaveable { mutableStateOf("") }
+    var pendingDraft by remember { mutableStateOf<String?>(null) }
+    var scopeExpanded by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    val connected = state.connectionStatus == CompanionConnectionStatus.CONNECTED
+    val showSharedProgress = connected && state.hasSharedState && (state.isAnswering || state.isNarrating)
+    val itemCount = state.messages.size + if (showSharedProgress) 1 else 0
+
+    LaunchedEffect(state.isAnswering) {
+        if (state.isAnswering && pendingDraft != null &&
+            state.messages.lastOrNull { it.sender == MessageSender.USER }?.fullText == pendingDraft
+        ) {
+            if (draft == pendingDraft) draft = ""
+            pendingDraft = null
+        }
+    }
 
     // Auto-scroll to bottom when new messages arrive or active bubble fills
-    LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.fullText) {
-        if (state.messages.isNotEmpty()) {
-            listState.animateScrollToItem(state.messages.size - 1)
+    LaunchedEffect(itemCount, state.messages.lastOrNull()?.fullText) {
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+        if (itemCount > 0 && (previousMessageCount == 0 || lastVisible >= previousMessageCount - 1)) {
+            listState.animateScrollToItem(itemCount - 1)
         }
+        previousMessageCount = itemCount
     }
 
     Scaffold(
@@ -135,32 +181,22 @@ fun CompanionScreen(
                             text = "WoW Companion",
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
-                        )
-                        StatusBadge(
-                            connectionStatus = state.connectionStatus,
-                            onClick = onToggleConnectionConfig,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
                 actions = {
-                    if (state.connectionStatus != CompanionConnectionStatus.DISCONNECTED) {
-                        IconButton(onClick = onToggleConnectionConfig) {
-                            Icon(
-                                imageVector = if (state.isConnectionConfigExpanded) {
-                                    Icons.Default.KeyboardArrowUp
-                                } else {
-                                    Icons.Default.Settings
-                                },
-                                contentDescription = "Connection Settings",
-                            )
-                        }
-                    }
+                    StatusBadge(
+                        connectionStatus = state.connectionStatus,
+                        onClick = onToggleConnectionConfig,
+                    )
 
-                    if (state.messages.isNotEmpty()) {
-                        IconButton(onClick = onClearMessages) {
+                    if (state.messages.isNotEmpty() || state.analyzedEvents > 0) {
+                        IconButton(onClick = { confirmClear = true }, enabled = connected) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = "Clear Feed",
+                                contentDescription = "Clear shared view",
                             )
                         }
                     }
@@ -171,40 +207,133 @@ fun CompanionScreen(
             )
         },
         bottomBar = {
-            CompanionVoiceControlBar(
-                voiceState = state.voiceState,
-                isNarrating = state.isNarrating,
-                partialTranscript = state.partialTranscript,
-                hasAudioPermission = hasAudioPermission,
-                onStartListening = onStartListening,
-                onStopListening = onStopListening,
-                onStopSpeaking = onStopSpeaking,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        label = { Text("Ask about combat") },
+                        modifier = Modifier.weight(1f),
+                        enabled = connected,
+                        maxLines = 3,
+                    )
+                    FilledIconButton(
+                        onClick = {
+                            pendingDraft = draft
+                            onSendMessage(draft)
+                        },
+                        enabled = connected && draft.isNotBlank() && state.analyzedEvents > 0 &&
+                                !state.isAnswering && !state.isProcessing,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message")
+                    }
+                }
+                CompanionVoiceControlBar(
+                    voiceState = state.voiceState,
+                    isNarrating = state.isNarrating,
+                    partialTranscript = state.partialTranscript,
+                    hasAudioPermission = hasAudioPermission,
+                    canAsk = connected && state.analyzedEvents > 0 && !state.isAnswering && !state.isProcessing,
+                    onRequestPermission = onRequestPermission,
+                    onStartListening = onStartListening,
+                    onStopListening = onStopListening,
+                    onStopSpeaking = onStopSpeaking,
+                )
+            }
         },
         modifier = modifier
             .fillMaxSize()
-            .safeDrawingPadding(),
+            .safeDrawingPadding()
+            .imePadding(),
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            // Collapsible Desktop Connection Configuration
-            AnimatedVisibility(
-                visible = state.isConnectionConfigExpanded || state.connectionStatus == CompanionConnectionStatus.DISCONNECTED,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                ConnectionConfigCard(
-                    host = state.host,
-                    port = state.port,
-                    status = state.connectionStatus,
-                    onUpdateHost = onUpdateHost,
-                    onUpdatePort = onUpdatePort,
-                    onConnect = onConnect,
-                    onDisconnect = onDisconnect,
+            if (connected && state.hasSharedState && state.daemonStatus != null) {
+                val daemonLabel = when (state.daemonStatus) {
+                    "CONNECTED" -> "connected"
+                    "CONNECTING" -> "connecting"
+                    "RECONNECTING" -> "reconnecting"
+                    "DISCONNECTED" -> "offline"
+                    else -> "unknown"
+                }
+                Text(
+                    text = "Daemon $daemonLabel · ${state.analyzedEvents} events" +
+                            if (state.hasActiveBatch) " · receiving events" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                 )
+            }
+
+            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                OutlinedButton(
+                    onClick = { scopeExpanded = true },
+                    enabled = connected && state.encounters.isNotEmpty(),
+                ) {
+                    Text(
+                        if (state.selectedEncounterIds == null) "All combat data"
+                        else "${state.selectedEncounterIds.size} encounters selected"
+                    )
+                }
+                DropdownMenu(expanded = scopeExpanded, onDismissRequest = { scopeExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text("All combat data") },
+                        leadingIcon = {
+                            Checkbox(
+                                checked = state.selectedEncounterIds == null,
+                                onCheckedChange = null
+                            )
+                        },
+                        onClick = {
+                            onSelectEncounters(null)
+                            scopeExpanded = false
+                        },
+                    )
+                    state.encounters.forEach { encounter ->
+                        val selected = state.selectedEncounterIds?.contains(encounter.id) == true
+                        DropdownMenuItem(
+                            text = { Text(encounter.label) },
+                            leadingIcon = { Checkbox(checked = selected, onCheckedChange = null) },
+                            onClick = {
+                                val ids = state.selectedEncounterIds.orEmpty().toSet()
+                                val updated = if (selected) ids - encounter.id else ids + encounter.id
+                                onSelectEncounters(updated.takeIf { it.isNotEmpty() }?.toList())
+                                scopeExpanded = false
+                            },
+                        )
+                    }
+                }
+
+                // Collapsible Desktop Connection Configuration in a bottom sheet
+                if (state.isConnectionConfigExpanded) {
+                    ModalBottomSheet(onDismissRequest = onToggleConnectionConfig) {
+                        ConnectionConfigCard(
+                            host = state.host,
+                            port = state.port,
+                            status = state.connectionStatus,
+                            onUpdateHost = onUpdateHost,
+                            onUpdatePort = onUpdatePort,
+                            onConnect = onConnect,
+                            onDisconnect = onDisconnect,
+                        )
+                    }
+                }
+            }
+
+            if (state.players.isNotEmpty()) {
+                CompanionPlayerRoster(state.players, state.localPlayerName)
             }
 
             // Audio Permission Warning
@@ -226,19 +355,12 @@ fun CompanionScreen(
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(28.dp),
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Microphone Permission Required",
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                fontSize = 14.sp,
-                            )
-                            Text(
-                                text = "Required for hands-free voice commands.",
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                fontSize = 12.sp,
-                            )
-                        }
+                        Text(
+                            text = "Microphone permission needed for voice.",
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
                         Button(
                             onClick = onRequestPermission,
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
@@ -288,7 +410,7 @@ fun CompanionScreen(
             }
 
             // Chat Message Feed
-            if (state.messages.isEmpty()) {
+            if (state.messages.isEmpty() && !showSharedProgress) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -314,7 +436,7 @@ fun CompanionScreen(
                         )
                         Text(
                             text = if (state.connectionStatus == CompanionConnectionStatus.CONNECTED) {
-                                "Connected to desktop. Tap the microphone to speak a voice command, or listen as combat narration arrives live."
+                                "Ask about combat by text or voice. Narration appears here as it arrives."
                             } else {
                                 "Connect to your desktop client IP above to receive live battle summaries and audio callouts."
                             },
@@ -350,6 +472,88 @@ fun CompanionScreen(
                             MessageSender.SYSTEM -> SystemMessagePill(message = message)
                         }
                     }
+                    if (showSharedProgress) {
+                        item(key = "shared-progress") {
+                            AssistantMessageBubble(
+                                message = CompanionChatMessage(
+                                    id = "shared-progress",
+                                    sender = MessageSender.ASSISTANT,
+                                    fullText = "",
+                                    timestamp = 0,
+                                    isNarrating = true,
+                                ),
+                                isNarrating = true,
+                                onToggleExpansion = {},
+                                onReplay = {},
+                                loadingLabel = if (state.isAnswering) "Thinking" else "Narration started",
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear shared view?") },
+            text = {
+                Text("This clears chat, analyzed combat data, and encounter selection on desktop and all companions. Saved recordings and the daemon log are not deleted.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    onClearMessages()
+                }) { Text("Clear view") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun CompanionPlayerRoster(players: List<CompanionMessage.Player>, localPlayerName: String?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = "Party & raid players (${players.size})",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 4.dp),
+        ) {
+            items(players, key = { it.guid }) { player ->
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 180.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        val isLocal = !localPlayerName.isNullOrBlank() &&
+                                player.name.equals(localPlayerName.trim(), ignoreCase = true)
+                        Text(
+                            text = player.name + if (isLocal) " (You)" else "",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = listOfNotNull(player.specName, player.className).joinToString(" ")
+                                .ifBlank { "Player" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -383,7 +587,7 @@ private fun UserMessageBubble(message: CompanionChatMessage) {
                             modifier = Modifier.size(13.dp),
                         )
                         Text(
-                            text = "Voice Command",
+                            text = "You",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
@@ -397,12 +601,14 @@ private fun UserMessageBubble(message: CompanionChatMessage) {
                     )
                 }
             }
-            Text(
-                text = formatTime(message.timestamp),
-                fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(top = 2.dp, end = 4.dp),
-            )
+            if (message.timestamp != 0L) {
+                Text(
+                    text = formatTime(message.timestamp),
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(top = 2.dp, end = 4.dp),
+                )
+            }
         }
     }
 }
@@ -413,6 +619,7 @@ private fun AssistantMessageBubble(
     isNarrating: Boolean,
     onToggleExpansion: () -> Unit,
     onReplay: () -> Unit,
+    loadingLabel: String = "Narration started",
 ) {
     val hasDistinctSummary = !message.ttsSummary.isNullOrBlank() && message.ttsSummary != message.fullText
     val canReplay = !isNarrating && !message.isNarrating && message.fullText.isNotBlank()
@@ -476,11 +683,12 @@ private fun AssistantMessageBubble(
                     if (message.isNarrating && message.fullText.isBlank()) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "Narration started",
+                                text = loadingLabel,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -488,115 +696,117 @@ private fun AssistantMessageBubble(
                         }
                     } else {
                         // Spoken summary callout box if available
-                    if (hasDistinctSummary) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.RecordVoiceOver,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                                Text(
-                                    text = message.ttsSummary.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                    }
-
-                    // Detailed combat text block (collapsible if long)
-                    if (message.isCollapsible) {
-                        if (!message.isExpanded) {
-                            // Collapsed state: truncated preview
-                            Text(
-                                text = message.fullText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
+                        if (hasDistinctSummary) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onToggleExpansion() }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    .padding(vertical = 6.dp),
                             ) {
+                                Row(
+                                    modifier = Modifier.padding(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.RecordVoiceOver,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = message.ttsSummary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Detailed combat text block (collapsible if long)
+                        if (message.isCollapsible) {
+                            if (!message.isExpanded) {
+                                // Collapsed state: truncated preview
                                 Text(
-                                    text = "Show full report (${message.fullText.length} chars)",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    text = message.fullText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                Icon(
-                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp),
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onToggleExpansion() }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = "Show full report (${message.fullText.length} chars)",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else {
+                                // Expanded state: full text with collapse toggle
+                                Text(
+                                    text = message.fullText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onToggleExpansion() }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = "Show less",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowUp,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         } else {
-                            // Expanded state: full text with collapse toggle
+                            // Short text: shown directly without collapsible block
                             Text(
                                 text = message.fullText,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onToggleExpansion() }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    text = "Show less",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Icon(
-                                    imageVector = Icons.Default.KeyboardArrowUp,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
                         }
-                    } else {
-                        // Short text: shown directly without collapsible block
-                        Text(
-                            text = message.fullText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                     }
                 }
             }
-            Text(
-                text = formatTime(message.timestamp),
-                fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(top = 2.dp, start = 4.dp),
-            )
+            if (message.timestamp != 0L) {
+                Text(
+                    text = formatTime(message.timestamp),
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(top = 2.dp, start = 4.dp),
+                )
+            }
         }
     }
 }
@@ -645,11 +855,14 @@ private fun ConnectionConfigCard(
     onConnect: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
-    Card(
+    var portInput by rememberSaveable { mutableStateOf(port.toString()) }
+    val parsedPort = portInput.toIntOrNull()?.takeIf { it in 1..65535 }
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
             .padding(12.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -666,33 +879,41 @@ private fun ConnectionConfigCard(
                     fontWeight = FontWeight.Bold,
                 )
             }
-            Row(
+            OutlinedTextField(
+                value = host,
+                onValueChange = onUpdateHost,
+                label = { Text("Desktop LAN IP") },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = onUpdateHost,
-                    label = { Text("Desktop LAN IP") },
-                    modifier = Modifier.weight(0.68f),
-                    singleLine = true,
-                    enabled = status == CompanionConnectionStatus.DISCONNECTED,
-                )
-                OutlinedTextField(
-                    value = port.toString(),
-                    onValueChange = { str -> str.toIntOrNull()?.let(onUpdatePort) },
-                    label = { Text("Port") },
-                    modifier = Modifier.weight(0.32f),
-                    singleLine = true,
-                    enabled = status == CompanionConnectionStatus.DISCONNECTED,
-                )
-            }
+                singleLine = true,
+                enabled = status == CompanionConnectionStatus.DISCONNECTED,
+            )
+            OutlinedTextField(
+                value = portInput,
+                onValueChange = { portInput = it },
+                label = { Text("Port") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                enabled = status == CompanionConnectionStatus.DISCONNECTED,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = parsedPort == null,
+                supportingText = if (parsedPort == null) {
+                    { Text("Enter a port from 1 to 65535.") }
+                } else null,
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
                 if (status == CompanionConnectionStatus.DISCONNECTED) {
-                    Button(onClick = onConnect) {
+                    Button(
+                        onClick = {
+                            if (parsedPort != null) {
+                                onUpdatePort(parsedPort)
+                                onConnect()
+                            }
+                        },
+                        enabled = host.isNotBlank() && parsedPort != null,
+                    ) {
                         Text("Connect")
                     }
                 } else {
@@ -741,6 +962,8 @@ private fun CompanionVoiceControlBar(
     isNarrating: Boolean,
     partialTranscript: String,
     hasAudioPermission: Boolean,
+    canAsk: Boolean,
+    onRequestPermission: () -> Unit,
     onStartListening: () -> Unit,
     onStopListening: () -> Unit,
     onStopSpeaking: () -> Unit,
@@ -754,7 +977,7 @@ private fun CompanionVoiceControlBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Live Speech Transcript Overlay
@@ -816,6 +1039,13 @@ private fun CompanionVoiceControlBar(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(text = "Stop Speech", fontSize = 12.sp)
                         }
+                    } else {
+                        Text(
+                            text = "Voice ask\nSends automatically",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                        )
                     }
                 }
 
@@ -838,18 +1068,18 @@ private fun CompanionVoiceControlBar(
                     else -> MaterialTheme.colorScheme.primary
                 }
 
-                val isTtsActionEnabled = hasAudioPermission && (
-                        !isNarrating ||
-                                voiceState == CompanionVoiceState.SPEAKING ||
-                                voiceState == CompanionVoiceState.LISTENING
-                        )
+                val isTtsActionEnabled = when (voiceState) {
+                    CompanionVoiceState.LISTENING, CompanionVoiceState.SPEAKING -> true
+                    CompanionVoiceState.WAITING_FOR_DESKTOP -> false
+                    else -> canAsk && !isNarrating
+                }
 
                 Button(
                     onClick = {
                         when (voiceState) {
                             CompanionVoiceState.LISTENING -> onStopListening()
                             CompanionVoiceState.SPEAKING -> onStopSpeaking()
-                            else -> onStartListening()
+                            else -> if (hasAudioPermission) onStartListening() else onRequestPermission()
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = buttonColor),
@@ -867,9 +1097,9 @@ private fun CompanionVoiceControlBar(
                             else -> Icons.Default.Mic
                         },
                         contentDescription = when (voiceState) {
-                            CompanionVoiceState.LISTENING -> "Stop Listening"
+                            CompanionVoiceState.LISTENING -> "Stop voice question"
                             CompanionVoiceState.SPEAKING -> "Stop Speaking"
-                            else -> "Tap to Speak"
+                            else -> "Ask by voice"
                         },
                         tint = Color.White,
                         modifier = Modifier.size(28.dp),
@@ -900,7 +1130,10 @@ private fun StatusBadge(
         color = color.copy(alpha = 0.2f),
         contentColor = color,
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.clickable { onClick() },
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .semantics { contentDescription = "Connection: $text. Open connection settings" }
+            .clickable(role = Role.Button, onClick = onClick),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),

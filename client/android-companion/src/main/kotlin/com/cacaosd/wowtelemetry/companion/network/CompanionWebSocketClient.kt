@@ -97,16 +97,28 @@ class CompanionWebSocketClient {
 
     fun sendVoiceCommand(text: String, onError: (String) -> Unit) {
         val msg = CompanionMessage.VoiceCommand(text = text, timestamp = System.currentTimeMillis())
+        sendMessage(msg, "Message", onError)
+    }
+
+    fun selectEncounters(ids: List<Long>?, onError: (String) -> Unit) {
+        sendMessage(CompanionMessage.SelectEncounters(ids), "Encounter selection", onError)
+    }
+
+    fun clearView(onError: (String) -> Unit) {
+        sendMessage(CompanionMessage.ClearView, "Clear view", onError)
+    }
+
+    private fun sendMessage(msg: CompanionMessage, description: String, onError: (String) -> Unit) {
         val jsonText = json.encodeToString(CompanionMessage.serializer(), msg)
         scope.launch {
             try {
                 if (!managedClient.sendIfConnected(jsonText)) {
-                    onError("Voice command was not sent: companion is disconnected.")
+                    onError("$description was not sent: companion is disconnected.")
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                onError("Voice command was not sent: ${error.message ?: "connection error"}")
+                onError("$description was not sent: ${error.message ?: "connection error"}")
             }
         }
     }

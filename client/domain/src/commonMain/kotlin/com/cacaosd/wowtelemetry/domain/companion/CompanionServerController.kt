@@ -12,7 +12,10 @@ data class CompanionServerStatus(
 
 interface CompanionServerController {
     val status: StateFlow<CompanionServerStatus>
-    fun start(port: Int = 8766, onVoiceCommand: suspend (String) -> String?)
+    fun start(port: Int = 8766, host: String = "127.0.0.1", onVoiceCommand: suspend (String) -> String?)
+    fun setEncounterSelectionHandler(handler: suspend (List<Long>?) -> String?)
+    fun setClearViewHandler(handler: suspend () -> Unit)
+    fun updateState(state: CompanionMessage.StateSnapshot)
     fun stop()
     fun sendTextToCompanion(text: String, ttsText: String? = null)
     fun sendStopToCompanion()

@@ -36,9 +36,10 @@ fun ChatScreen(
     val phrasingError = uiState.phrasingError
 
     // Auto-scroll to latest chronicle passage when turns arrive or phrasing starts
-    LaunchedEffect(assistantTurns.size, isPhrasingEvent) {
-        if (assistantTurns.isNotEmpty() || isPhrasingEvent) {
-            val target = assistantTurns.size + (if (isPhrasingEvent) 1 else 0)
+    LaunchedEffect(assistantTurns.size, isPhrasingEvent, uiState.isAnswering) {
+        if (assistantTurns.isNotEmpty() || isPhrasingEvent || uiState.isAnswering) {
+            val target = assistantTurns.size + (if (isPhrasingEvent) 1 else 0) +
+                    (if (uiState.isAnswering) 1 else 0)
             if (target > 0) {
                 listState.animateScrollToItem(target - 1)
             }
@@ -65,6 +66,7 @@ fun ChatScreen(
         ChronicleFeed(
             assistantTurns = assistantTurns,
             isPhrasingEvent = isPhrasingEvent,
+            isAnswering = uiState.isAnswering,
             phrasingError = phrasingError,
             listState = listState,
             isConnected = isConnected,

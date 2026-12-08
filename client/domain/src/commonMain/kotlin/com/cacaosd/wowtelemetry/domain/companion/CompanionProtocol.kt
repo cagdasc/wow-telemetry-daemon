@@ -6,6 +6,45 @@ import kotlinx.serialization.Serializable
 @Serializable
 sealed interface CompanionMessage {
 
+    @Serializable
+    @SerialName("state_snapshot")
+    data class StateSnapshot(
+        val messages: List<ChatMessage> = emptyList(),
+        val encounters: List<Encounter> = emptyList(),
+        val selectedEncounterIds: List<Long>? = null,
+        val players: List<Player> = emptyList(),
+        val localPlayerName: String? = null,
+        val daemonStatus: String? = null,
+        val hasActiveBatch: Boolean = false,
+        val analyzedEvents: Long = 0,
+        val isAnswering: Boolean = false,
+        val isPhrasingEvent: Boolean = false,
+        val isProcessing: Boolean = false,
+        val error: String? = null,
+    ) : CompanionMessage
+
+    @Serializable
+    data class ChatMessage(val role: String, val text: String)
+
+    @Serializable
+    data class Encounter(val id: Long, val label: String)
+
+    @Serializable
+    data class Player(
+        val guid: String,
+        val name: String,
+        val className: String? = null,
+        val specName: String? = null,
+    )
+
+    @Serializable
+    @SerialName("select_encounters")
+    data class SelectEncounters(val ids: List<Long>? = null) : CompanionMessage
+
+    @Serializable
+    @SerialName("clear_view")
+    data object ClearView : CompanionMessage
+
     /**
      * Outgoing from Android companion -> Desktop App.
      * Voice command transcript captured by Android STT.
