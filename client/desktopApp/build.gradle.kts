@@ -9,6 +9,7 @@ plugins {
 
 dependencies {
     implementation(project(":domain"))
+    implementation(project(":agent"))
     implementation(project(":presentation"))
     implementation(project(":data"))
     runtimeOnly(libs.slf4j.simple)

@@ -30,7 +30,7 @@ WoW Telemetry is an out-of-process telemetry and companion ecosystem for World o
                │  client/ (Kotlin Multiplatform)
                │  • :data:websocket (eager backoff reconnect)
                │  • :combat-log (deterministic rules & math)
-               │  • :agent (Koog + Ollama narration)
+               │  • :agent (Spring AI + Ollama narration)
                │  • :data:local (Room DBs & .wowlog storage)
                │  • :presentation (Compose UI & Nav3)
                │  • :desktopApp (JVM desktop client)
@@ -56,7 +56,7 @@ WoW Telemetry is an out-of-process telemetry and companion ecosystem for World o
    - `client/` owns application state, metadata lookups, deterministic combat analysis, session storage, LLM narration, and UI presentation.
    - Neither service depends on the internal implementation of the other; the WebSocket protocol is their sole boundary.
 3. **Deterministic analysis**: All combat calculations (damage, healing, absorbs, interrupts, deaths, timings, wipes/kills) are computed strictly by deterministic Kotlin code. **Never use an LLM to decide rules, infer facts, or calculate numbers.**
-4. **LLM role & guardrails**: Local LLMs (Ollama via Koog) phrase already-computed numbers into natural language battle commentary. Prompts enforce that the model cannot invent facts, alter statistics, or hallucinate causes.
+4. **LLM role & guardrails**: Local LLMs (Ollama via Spring AI) phrase already-computed numbers into natural language battle commentary. Prompts enforce that the model cannot invent facts, alter statistics, or hallucinate causes.
 5. **Truthful documentation**: Describe implemented capabilities accurately. Treat roadmap items as plans, never as existing features.
 
 ---
@@ -80,14 +80,14 @@ WoW Telemetry is an out-of-process telemetry and companion ecosystem for World o
 ### Kotlin Multiplatform Client (`client/`)
 - **Language & Runtime**: Kotlin 2.4.21, Jetpack Compose Multiplatform 1.12.2, Android SDK 37, JVM 17+.
 - **Modules**:
-  - **`:desktopApp`**: Desktop JVM application. Runs analysis, Room databases, Koog narration, and hosts the companion broadcast server.
+  - **`:desktopApp`**: Desktop JVM application. Runs analysis, Room databases, Spring AI narration, and hosts the companion broadcast server.
   - **`:androidApp`**: Full Android client with `ACCESS_LOCAL_NETWORK` permission handling.
   - **`:android-companion`**: Mobile companion app. Connects to desktop over LAN and provides hands-free Text-To-Speech (TTS) audio callouts.
   - **`:data:websocket`**: Shared KMP managed WebSocket library (`ManagedWebSocketClient`, `WebSocketConfig`).
   - **`:data:network`**: Wire Protobuf mappers, JSON decoders, repository implementations.
   - **`:data:local`**: Room databases (`AppDatabase`, `CharacterProfileDatabase`), DataStore settings, `.wowlog` session store.
   - **`:combat-log`**: Deterministic metrics engine (`CombatLogAnalyzer`, `CombatEventBatch`, `PetRegistry`).
-  - **`:agent`**: Koog AI narration integration (`CombatEventNarrator`), supporting document retriever.
+  - **`:agent`**: JVM-only Spring AI narration integration (`SpringAiCombatNarrator`, `ChatModelProvider`), supporting document retriever.
   - **`:domain`**: Pure entities, repository interfaces, use cases, companion protocol.
   - **`:presentation`**: Shared UI, `TelemetryViewModel`, Navigation 3.
 - **Constraints**:

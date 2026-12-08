@@ -1,7 +1,7 @@
 # WoW Telemetry Client
 
 A Kotlin Multiplatform (KMP) client suite for `wow-telemetry-daemon`. It connects to the daemon's WebSocket stream,
-performs deterministic combat analysis, generates narrative battle summaries using local LLMs (Ollama via Koog),
+performs deterministic combat analysis, generates narrative battle summaries using local LLMs (Ollama via Spring AI),
 persists combat sessions, and broadcasts real-time spoken alerts to an Android mobile companion.
 
 ```
@@ -23,7 +23,7 @@ persists combat sessions, and broadcasts real-time spoken alerts to an Android m
 │  ┌──────────────────┐          ┌─────────▼──────────┐  │
 │  │:data:local       │          │:agent              │  │
 │  │Room (metadata)   │          │CombatEventNarrator │  │
-│  │.wowlog (sessions)│          │(Koog + Ollama)     │  │
+│  │.wowlog (sessions)│          │(Spring AI+Ollama) │  │
 │  └──────────────────┘          └─────────┬──────────┘  │
 │                                          │             │
 │  ┌───────────────────────────────────────▼──────────┐  │
@@ -52,14 +52,14 @@ persists combat sessions, and broadcasts real-time spoken alerts to an Android m
 
 | Module                   | Platform         | Description                                                                                                                                                                                                                   |
 |--------------------------|------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`:desktopApp`**        | Desktop / JVM    | Main desktop application. Connects to the daemon, runs combat metrics, hosts local Room databases, executes Ollama LLM narration via Koog, and broadcasts voice alerts via an embedded Ktor WebSocket server.                 |
+| **`:desktopApp`**        | Desktop / JVM    | Main desktop application. Connects to the daemon, runs combat metrics, hosts local Room databases, executes Ollama LLM narration via Spring AI, and broadcasts voice alerts via an embedded Ktor WebSocket server.            |
 | **`:androidApp`**        | Android (SDK 37) | Full Android client application providing live stream ingestion, combat overview, and local session playback on mobile devices.                                                                                               |
 | **`:android-companion`** | Android          | Hands-free companion app. Connects over LAN to the desktop companion server and delivers real-time voice callouts using Android Text-To-Speech (TTS).                                                                         |
 | **`:data:websocket`**    | KMP shared       | Centralized managed WebSocket client library (`ManagedWebSocketClient`, `WebSocketConfig`). Features exponential backoff reconnection, connection state tracking, and isolated one-shot command execution (`executeCommand`). |
 | **`:data:network`**      | KMP shared       | Wire Protobuf mappers (`ProtoCombatLogEventMapper`), JSON DTO decoders, repository implementations, and companion server controller.                                                                                          |
 | **`:data:local`**        | KMP shared       | Multiplatform Room databases (`AppDatabase`, `CharacterProfileDatabase`), DataStore settings (`DesktopNarrationSettingsRepository`), and `.wowlog` session file persistence.                                                  |
 | **`:combat-log`**        | KMP shared       | Deterministic combat event transformation, pet attribution, encounter tracking, and cumulative statistics calculation (`CombatLogAnalyzer`).                                                                                  |
-| **`:agent`**             | KMP shared       | Koog AI narration integration (`CombatEventNarrator`), supporting documentation retrieval (`SupportingFileReader`), and prompt guardrails.                                                                                    |
+| **`:agent`**             | JVM only         | Spring AI narration integration (`SpringAiCombatNarrator`, `ChatModelProvider`), supporting documentation retrieval (`SupportingFileReader`), and prompt guardrails.                                                          |
 | **`:domain`**            | KMP shared       | Pure domain models, companion wire protocol (`CompanionMessage`), repository interfaces, and use cases. Free of UI and framework dependencies.                                                                                |
 | **`:presentation`**      | KMP shared       | Reactive ViewModel (`TelemetryViewModel`), Navigation 3 routing (`Route`, `AppNavigator`), Chronicle theme, and Compose UI components.                                                                                        |
 
@@ -146,7 +146,8 @@ Core calculations never rely on an LLM:
 
 ### 4. AI Combat Narration (`:agent`)
 
-- Powered by **[Koog](https://github.com/JetBrains/koog)** connecting to local **Ollama** (`http://localhost:11434`).
+- Powered by **[Spring AI](https://spring.io/projects/spring-ai)** connecting to local **Ollama**
+  (`http://localhost:11434`).
 - **Batch-flush strategies**:
   - `SILENCE_WATCHDOG` (default): Flushes on `LOG_CAUGHT_UP` or after silence timeout (5–20s, default 10s).
   - `FLUSH_ON_DISCONNECT`: Flushes on `LOG_CAUGHT_UP` or when daemon connection drops.

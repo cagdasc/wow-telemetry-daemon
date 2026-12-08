@@ -9,7 +9,7 @@ This document is the authoritative engineering guide for AI agents working on `c
 
 The `client/` project is a Kotlin Multiplatform (KMP) suite targeting JVM Desktop and Android (SDK 37). It consumes the
 raw event stream from `wow-telemetry-daemon`, performs deterministic combat analysis, generates narrative battle
-summaries using local LLMs (Ollama via Koog), persists local sessions, and broadcasts real-time spoken alerts to an
+summaries using local LLMs (Ollama via Spring AI), persists local sessions, and broadcasts real-time spoken alerts to an
 Android mobile companion.
 
 ### Core Invariants
@@ -19,7 +19,8 @@ Android mobile companion.
 - **Deterministic Analysis vs. LLM**: All combat rules, numbers, player damage, healing, interrupts, deaths, and
   encounter stats are calculated deterministically in Kotlin code (`:combat-log`). **Never delegate core math, state
   tracking, or rule logic to an LLM.**
-- **LLM Role**: Koog/Ollama is used strictly to phrase and narrate pre-computed statistics in natural language. Prompts
+- **LLM Role**: Spring AI/Ollama is used strictly to phrase and narrate pre-computed statistics in natural language.
+  Prompts
   enforce that the model cannot invent facts, numbers, or causes.
 - **Multiplatform Purity**: Keep JDK-only APIs in `desktopApp` or `jvmMain` source sets. All code in `commonMain` must
   remain fully multiplatform compatible.
@@ -50,7 +51,7 @@ Android mobile companion.
         ▼                       ▼                       ▼
 ┌───────────────┐       ┌───────────────┐       ┌───────────────┐
 │     :agent    │       │  :combat-log  │       │     :data     │
-│(Koog + Ollama)│       │ (Analyzer &   │       │               │
+│(SpringAI+Olla)│       │ (Analyzer &   │       │               │
 └───────┬───────┘       │    Batches)   │       └───┬───┬───┬───┘
         │               └───────┬───────┘           │   │   │
         │                       │        ┌──────────┘   │   └──────────┐
@@ -73,18 +74,18 @@ Android mobile companion.
 
 ### Module Breakdown
 
-| Module               | Responsibilities                                                                                                         | Key Classes                                                                                                        |
-|----------------------|--------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------|
-| `:domain`            | Pure business entities, repository interfaces, use cases, companion wire protocol. Zero framework dependencies.          | `CombatStreamMessage`, `CharacterProfile`, `CompanionMessage`, `NarrationSettings`, `ProcessCombatEventUseCase`    |
-| `:data:websocket`    | Centralized managed WebSocket client. Thread-safe connection lifecycle, exponential backoff, isolated one-shot commands. | `ManagedWebSocketClient`, `WebSocketConfig`                                                                        |
-| `:data:network`      | Network transport implementations, Protobuf Wire mappers, JSON decoders, Companion Ktor server controller.               | `CombatEventRepositoryImpl`, `ProtoCombatLogEventMapper`, `CombatLogEventDecoder`, `CompanionServerControllerImpl` |
-| `:data:local`        | Local persistence: Room databases (metadata and character profile), DataStore preferences, `.wowlog` session store.      | `AppDatabase`, `CharacterProfileDatabase`, `FileCombatLogSessionStore`, `DesktopNarrationSettingsRepository`       |
-| `:combat-log`        | Deterministic combat analysis: damage, healing, interrupts, deaths, pet attribution, encounter tracking.                 | `CombatLogAnalyzer`, `CombatEventBatch`, `CombatPlayer`, `PetRegistry`                                             |
-| `:agent`             | AI narration orchestration: Koog agent config, Ollama client, supporting documents retrieval, system prompt guardrails.  | `CombatEventNarrator`, `SupportingFileReader`, `SupporterDocumentStrategy`                                         |
-| `:presentation`      | Presentation layer: shared Compose Multiplatform UI, ViewModel, Navigation 3, design system.                             | `TelemetryViewModel`, `AppNavigator`, `Route`, `ChronicleTheme`, `ChatScreen`                                      |
-| `:desktopApp`        | Desktop launcher: window setup, CLI parsing (`--ws-url`), desktop file chooser, companion server lifecycle.              | `main.kt`, `CommandLineParser`, `DesktopFileChooser`                                                               |
-| `:androidApp`        | Full Android app: runtime `ACCESS_LOCAL_NETWORK` permissions, Android file picker, application lifecycle.                | `MainActivity.kt`, `WowTelemetryApp.kt`                                                                            |
-| `:android-companion` | Standalone Android companion: connects over LAN to desktop companion server, plays live TTS audio callouts.              | `CompanionViewModel`, `CompanionScreen`, `CompanionSpeechEngine`, `CompanionWebSocketClient`                       |
+| Module               | Responsibilities                                                                                                                        | Key Classes                                                                                                        |
+|----------------------|-----------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------|
+| `:domain`            | Pure business entities, repository interfaces, use cases, companion wire protocol. Zero framework dependencies.                         | `CombatStreamMessage`, `CharacterProfile`, `CompanionMessage`, `NarrationSettings`, `ProcessCombatEventUseCase`    |
+| `:data:websocket`    | Centralized managed WebSocket client. Thread-safe connection lifecycle, exponential backoff, isolated one-shot commands.                | `ManagedWebSocketClient`, `WebSocketConfig`                                                                        |
+| `:data:network`      | Network transport implementations, Protobuf Wire mappers, JSON decoders, Companion Ktor server controller.                              | `CombatEventRepositoryImpl`, `ProtoCombatLogEventMapper`, `CombatLogEventDecoder`, `CompanionServerControllerImpl` |
+| `:data:local`        | Local persistence: Room databases (metadata and character profile), DataStore preferences, `.wowlog` session store.                     | `AppDatabase`, `CharacterProfileDatabase`, `FileCombatLogSessionStore`, `DesktopNarrationSettingsRepository`       |
+| `:combat-log`        | Deterministic combat analysis: damage, healing, interrupts, deaths, pet attribution, encounter tracking.                                | `CombatLogAnalyzer`, `CombatEventBatch`, `CombatPlayer`, `PetRegistry`                                             |
+| `:agent`             | JVM-only AI narration: Spring AI `ChatClient`, `ChatModelProvider`, bounded in-memory history, supporting documents, prompt guardrails. | `SpringAiCombatNarrator`, `ChatModelProvider`, `SupportingFileReader`                                              |
+| `:presentation`      | Presentation layer: shared Compose Multiplatform UI, ViewModel, Navigation 3, design system.                                            | `TelemetryViewModel`, `AppNavigator`, `Route`, `ChronicleTheme`, `ChatScreen`                                      |
+| `:desktopApp`        | Desktop launcher: window setup, CLI parsing (`--ws-url`), desktop file chooser, companion server lifecycle.                             | `main.kt`, `CommandLineParser`, `DesktopFileChooser`                                                               |
+| `:androidApp`        | Full Android app: runtime `ACCESS_LOCAL_NETWORK` permissions, Android file picker, application lifecycle.                               | `MainActivity.kt`, `WowTelemetryApp.kt`                                                                            |
+| `:android-companion` | Standalone Android companion: connects over LAN to desktop companion server, plays live TTS audio callouts.                             | `CompanionViewModel`, `CompanionScreen`, `CompanionSpeechEngine`, `CompanionWebSocketClient`                       |
 
 ---
 
@@ -134,7 +135,8 @@ Android mobile companion.
 
 ## 5. AI Narration Pipeline (`:agent`)
 
-- Integrates **Koog** (`ai.koog:koog-agents`, `ai.koog:prompt-executor-ollama-client`).
+- Integrates **Spring AI** (`org.springframework.ai:spring-ai-client-chat`, `org.springframework.ai:spring-ai-ollama`)
+  programmatically inside Koin (no Spring Boot).
 - Connects to local Ollama instance at `http://localhost:11434`. Available models are dynamically queried from
   `/api/tags`.
 - **Narration Settings (`NarrationSettings`)**:

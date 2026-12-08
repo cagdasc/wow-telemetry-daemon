@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModelStore
 import com.cacaosd.platform.core.config.PlatformConfiguration
 import com.cacaosd.platform.core.di.platformConfiguration
 import com.cacaosd.platform.coroutines.di.platformCoroutines
+import com.cacaosd.wowtelemetry.agent.di.agentModule
 import com.cacaosd.wowtelemetry.client.cli.CommandLineParser
 import com.cacaosd.wowtelemetry.client.di.appModule
 import com.cacaosd.wowtelemetry.client.filechooser.chooseLogFile
@@ -35,7 +36,7 @@ fun main(args: Array<String>) = application {
             platformConfiguration(PlatformConfiguration())
 
             allowOverride(false)
-            modules(appModule())
+            modules(appModule(), agentModule())
         },
         content = {
             val koin = LocalKoinApplication.current

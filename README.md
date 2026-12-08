@@ -18,7 +18,7 @@ WoWCombatLog.txt ──► Rust Daemon ──WebSocket──► Kotlin Client �
 
 | Module | Platform | Purpose |
 |--------|----------|---------|
-| `:desktopApp` | Desktop/JVM | Main client — connects to daemon, runs combat analysis, Koog/Ollama narration, Room databases, and companion WebSocket server |
+| `:desktopApp` | Desktop/JVM | Main client — connects to daemon, runs combat analysis, Spring AI/Ollama narration, Room databases, and companion WebSocket server |
 | `:androidApp` | Android (SDK 37) | Full Android client with LAN daemon connectivity and `ACCESS_LOCAL_NETWORK` permission handling |
 | `:android-companion` | Android | Lightweight companion — receives narration over LAN from desktop client and plays TTS audio alerts |
 | `:data:websocket` | KMP shared | Centralized `ManagedWebSocketClient` with exponential backoff reconnection and one-shot command execution |
@@ -201,7 +201,7 @@ wow-telemetry/
 │   │   ├── local/             # Room database, DAOs, entities
 │   │   └── websocket/         # ManagedWebSocketClient (KMP shared)
 │   ├── combat-log/            # Deterministic combat analysis
-│   ├── agent/                 # Koog/Ollama LLM narration
+│   ├── agent/                 # Spring AI / Ollama LLM narration (JVM)
 │   └── presentation/          # ViewModel, Compose UI, navigation
 ├── .github/workflows/ci.yml   # CI pipeline
 └── AGENTS.md                  # AI agent development guide

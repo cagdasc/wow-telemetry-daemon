@@ -2,8 +2,6 @@ package com.cacaosd.wowtelemetry.client
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.cacaosd.wowtelemetry.agent.CombatEventNarrator
-import com.cacaosd.wowtelemetry.agent.strategy.NarrationResult
 import com.cacaosd.wowtelemetry.combatlog.CombatEventBatch
 import com.cacaosd.wowtelemetry.combatlog.CombatLogAnalyzer
 import com.cacaosd.wowtelemetry.combatlog.CombatPlayer
@@ -19,6 +17,8 @@ import com.cacaosd.wowtelemetry.domain.EncounterStartEvent
 import com.cacaosd.wowtelemetry.domain.LogAttachment
 import com.cacaosd.wowtelemetry.domain.LogAttachmentRepository
 import com.cacaosd.wowtelemetry.domain.ProcessCombatEventUseCase
+import com.cacaosd.wowtelemetry.domain.agent.CombatNarrator
+import com.cacaosd.wowtelemetry.domain.agent.NarrationResult
 import com.cacaosd.wowtelemetry.domain.companion.CompanionServerController
 import com.cacaosd.wowtelemetry.domain.companion.CompanionServerStatus
 import com.cacaosd.wowtelemetry.domain.logging.logClientError
@@ -168,7 +168,7 @@ class TelemetryViewModel(
     private val characterProfileRepository: CharacterProfileRepository,
     private val narrationSettingsRepository: NarrationSettingsRepository,
     private val ollamaModelRepository: OllamaModelRepository,
-    private val combatEventNarrator: CombatEventNarrator,
+    private val combatEventNarrator: CombatNarrator,
     private val sessionStore: CombatLogSessionStore,
     private val sessionReplayer: CombatSessionReplayer,
     private val analyzer: CombatLogAnalyzer,

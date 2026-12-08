@@ -19,7 +19,6 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation(project(":agent"))
             implementation(project(":combat-log"))
             implementation(project(":data"))
             implementation(project(":domain"))

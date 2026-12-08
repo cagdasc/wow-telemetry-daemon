@@ -34,7 +34,6 @@ plugins {
 }
 
 include(":desktopApp")
-include(":androidApp")
 include(":android-companion")
 include(":domain")
 include(":data")
