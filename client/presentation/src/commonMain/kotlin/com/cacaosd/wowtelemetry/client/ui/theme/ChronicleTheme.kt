@@ -1,3 +1,5 @@
+@file:JvmName("ChronicleColors")
+
 package com.cacaosd.wowtelemetry.client.ui.theme
 
 import androidx.compose.material3.darkColorScheme
