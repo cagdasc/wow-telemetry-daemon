@@ -4101,6 +4101,86 @@
           ],
           "properties": {
             "type": {
+              "const": "ENCHANT_REMOVED"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "header": {
+                  "$ref": "#/$defs/common_header"
+                },
+                "spell_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "item_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "item_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "data"
+          ],
+          "properties": {
+            "type": {
+              "const": "ENCHANT_APPLIED"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "header": {
+                  "$ref": "#/$defs/common_header"
+                },
+                "spell_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "item_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "item_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "data"
+          ],
+          "properties": {
+            "type": {
               "const": "PLAYER_REGEN_DISABLED"
             },
             "data": {

@@ -118,6 +118,7 @@ def event_fields(spec, event_name):
         return inherits(events, event_name, property_name)
 
     no_source_target = inherited("noSourceTarget") is True
+    has_common_header = inherited("hasCommonHeader") is True
     has_spell_prefix = inherited("hasSpellPrefix")
     if has_spell_prefix is None:
         has_spell_prefix = inherited("prefix") == "spell_prefix"
@@ -125,13 +126,14 @@ def event_fields(spec, event_name):
         event_name.startswith(("SPELL_", "RANGE_"))
         and not has_spell_prefix
         and not no_source_target
+        and not has_common_header
     )
     fields = []
 
     def add_field(offset, name, field_type, advanced=False, variant=0):
         fields.append((offset, name, field_type, advanced, variant))
 
-    if not no_source_target and not non_standard_header:
+    if has_common_header or not no_source_target and not non_standard_header:
         for field in spec["common_header"]["fields"][1:]:
             add_field(field["offset"], field["name"], field["type"])
 
@@ -571,6 +573,7 @@ def event_model(spec, event_name):
     events = spec["events"]
     fields, _, _ = event_fields(spec, event_name)
     no_source_target = inherits(events, event_name, "noSourceTarget") is True
+    has_common_header = inherits(events, event_name, "hasCommonHeader") is True
     has_spell_prefix = inherits(events, event_name, "hasSpellPrefix")
     if has_spell_prefix is None:
         has_spell_prefix = inherits(events, event_name, "prefix") == "spell_prefix"
@@ -578,8 +581,9 @@ def event_model(spec, event_name):
         event_name.startswith(("SPELL_", "RANGE_"))
         and not has_spell_prefix
         and not no_source_target
+        and not has_common_header
     )
-    has_header = not no_source_target and not non_standard_header
+    has_header = has_common_header or not no_source_target and not non_standard_header
     advanced_fields = []
     extra_fields = []
     seen_advanced = set()
@@ -591,7 +595,7 @@ def event_model(spec, event_name):
         elif (
             not field[3]
             and field[1] not in COMMON_HEADER_FIELDS
-            and field[1] not in SPELL_PREFIX_FIELDS
+            and (field[1] not in SPELL_PREFIX_FIELDS or not has_spell_prefix)
             and field[1] not in seen_extra
         ):
             extra_fields.append(field)

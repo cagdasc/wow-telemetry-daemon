@@ -10,6 +10,8 @@ import com.cacaosd.wowtelemetry.data.proto.CombatantInfo
 import com.cacaosd.wowtelemetry.data.proto.DamageShield
 import com.cacaosd.wowtelemetry.data.proto.DamageShieldMissed
 import com.cacaosd.wowtelemetry.data.proto.DamageSplit
+import com.cacaosd.wowtelemetry.data.proto.EnchantApplied
+import com.cacaosd.wowtelemetry.data.proto.EnchantRemoved
 import com.cacaosd.wowtelemetry.data.proto.EncounterEnd
 import com.cacaosd.wowtelemetry.data.proto.EncounterStart
 import com.cacaosd.wowtelemetry.data.proto.EnvironmentalDamage
@@ -84,6 +86,8 @@ import com.cacaosd.wowtelemetry.domain.CommonHeader
 import com.cacaosd.wowtelemetry.domain.DamageShieldEvent
 import com.cacaosd.wowtelemetry.domain.DamageShieldMissedEvent
 import com.cacaosd.wowtelemetry.domain.DamageSplitEvent
+import com.cacaosd.wowtelemetry.domain.EnchantAppliedEvent
+import com.cacaosd.wowtelemetry.domain.EnchantRemovedEvent
 import com.cacaosd.wowtelemetry.domain.EncounterEndEvent
 import com.cacaosd.wowtelemetry.domain.EncounterStartEvent
 import com.cacaosd.wowtelemetry.domain.EnvironmentalDamageEvent
@@ -273,6 +277,8 @@ internal fun LogEvent.toCombatLogEvent(): CombatLogEvent =
     combat_log_version?.toDomain()
         ?: party_kill?.toDomain()
         ?: spell_create?.toDomain()
+        ?: enchant_removed?.toDomain()
+        ?: enchant_applied?.toDomain()
         ?:
     player_regen_disabled?.toDomain()
         ?:
@@ -973,6 +979,20 @@ private fun PartyKill.toDomain() = PartyKillEvent(
 private fun SpellCreate.toDomain() = SpellCreateEvent(
     header = requireNotNull(header_) { "Missing header" }.toDomain(),
     spell = requireNotNull(spell) { "Missing spell" }.toDomain(),
+)
+
+private fun EnchantRemoved.toDomain() = EnchantRemovedEvent(
+    header = requireNotNull(header_) { "Missing header" }.toDomain(),
+    spellName = spell_name,
+    itemId = item_id,
+    itemName = item_name,
+)
+
+private fun EnchantApplied.toDomain() = EnchantAppliedEvent(
+    header = requireNotNull(header_) { "Missing header" }.toDomain(),
+    spellName = spell_name,
+    itemId = item_id,
+    itemName = item_name,
 )
 
 private fun PlayerRegenDisabled.toDomain(): CombatLogEvent = PlayerRegenDisabledEvent

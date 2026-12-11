@@ -536,7 +536,7 @@ mod tests {
         else {
             panic!("expected HELLO");
         };
-        assert_eq!(hello.protocol_version, 1);
+        assert_eq!(hello.protocol_version, 2);
 
         server.broadcast_control(&Control::LogCaughtUp).unwrap();
         let caught_up = read_envelope(&mut client);

@@ -820,6 +820,20 @@ message SpellCreate {
   Spell spell = 2;
 }
 
+message EnchantRemoved {
+  Header header = 1;
+  optional string spell_name = 4;
+  optional string item_id = 5;
+  optional string item_name = 6;
+}
+
+message EnchantApplied {
+  Header header = 1;
+  optional string spell_name = 4;
+  optional string item_id = 5;
+  optional string item_name = 6;
+}
+
 message PlayerRegenDisabled {
 }
 
@@ -900,5 +914,7 @@ message LogEvent {
     MalformedEvent malformed_event = 75;
     PartyKill party_kill = 76;
     SpellCreate spell_create = 77;
+    EnchantRemoved enchant_removed = 78;
+    EnchantApplied enchant_applied = 79;
   }
 }

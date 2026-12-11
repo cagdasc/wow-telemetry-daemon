@@ -586,6 +586,29 @@ mod tests {
     }
 
     #[test]
+    fn parses_enchant_events_and_preserves_name_markup() {
+        let removal = b"12/10/2026 23:46:11.6990  ENCHANT_REMOVED,0000000000000000,nil,0x80000000,0x80000000,Player-1,\"Lumeren-Doomhammer-EU\",0x511,0x80000000,\"Thalassian Phoenix Oil |A:Professions-ChatIcon-Quality-12-Tier2:20:20|a\",251156,\"Fallen Speaker's Staff\"";
+        let event = parse_line(removal);
+        assert_eq!(event_name(&event), "ENCHANT_REMOVED");
+        let data = event_data(&event);
+        assert_eq!(data["header"]["source_guid"], "0000000000000000");
+        assert!(data["header"]["source_name"].is_null());
+        assert_eq!(data["header"]["dest_guid"], "Player-1");
+        assert_eq!(
+            data["spell_name"],
+            "Thalassian Phoenix Oil |A:Professions-ChatIcon-Quality-12-Tier2:20:20|a"
+        );
+        assert_eq!(data["item_id"], "251156");
+        assert_eq!(data["item_name"], "Fallen Speaker's Staff");
+        assert_eq!(event.fields.len(), 11);
+
+        let application = b"12/10/2026 23:46:11.6990  ENCHANT_APPLIED,Player-1,\"Lumeren-Doomhammer-EU\",0x511,0x80000000,Player-1,\"Lumeren-Doomhammer-EU\",0x511,0x80000000,\"Thalassian Phoenix Oil |A:Professions-ChatIcon-Quality-12-Tier2:20:20|a\",251156,\"Fallen Speaker's Staff\"";
+        let event = parse_line(application);
+        assert_eq!(event_name(&event), "ENCHANT_APPLIED");
+        assert_eq!(event_data(&event)["item_id"], "251156");
+    }
+
+    #[test]
     fn publishes_malformed_lines_with_reason_and_original_bytes() {
         let line = b"10/28 15:04:05.123  SPELL_DAMAGE,\"unterminated";
         let event = parse_line(line);

@@ -699,6 +699,24 @@ data class SpellCreateEvent(
     override val type: String = "SPELL_CREATE"
 }
 
+data class EnchantAppliedEvent(
+    override val header: CommonHeader,
+    val spellName: String?,
+    val itemId: String?,
+    val itemName: String?,
+) : CombatLogEvent, HasCommonHeader {
+    override val type: String = "ENCHANT_APPLIED"
+}
+
+data class EnchantRemovedEvent(
+    override val header: CommonHeader,
+    val spellName: String?,
+    val itemId: String?,
+    val itemName: String?,
+) : CombatLogEvent, HasCommonHeader {
+    override val type: String = "ENCHANT_REMOVED"
+}
+
 data class SpellResurrectEvent(
     override val header: CommonHeader,
     override val spell: SpellPrefix

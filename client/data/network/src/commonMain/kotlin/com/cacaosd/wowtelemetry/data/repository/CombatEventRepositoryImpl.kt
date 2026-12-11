@@ -289,7 +289,7 @@ class CombatEventRepositoryImpl(
         const val CAUGHT_UP = "LOG_CAUGHT_UP"
         const val LOG_CLEARED = "LOG_CLEARED"
         const val REPLAY_GAP = "REPLAY_GAP"
-        const val PROTOCOL_VERSION = 1L
+        const val PROTOCOL_VERSION = 2L
         const val NO_SEQ = -1L
         const val UNSEQUENCED_SEQ = 0L
     }

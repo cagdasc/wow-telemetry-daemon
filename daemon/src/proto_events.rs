@@ -735,6 +735,22 @@ impl From<typed::TypedCombatLogEvent> for pb::log_event::Data {
                 header: Some(data.header.into()),
                 spell: Some(data.spell.into()),
             }),
+            typed::TypedCombatLogEvent::EnchantRemoved(data) => {
+                Self::EnchantRemoved(pb::EnchantRemoved {
+                    header: Some(data.header.into()),
+                    spell_name: data.spell_name,
+                    item_id: data.item_id,
+                    item_name: data.item_name,
+                })
+            }
+            typed::TypedCombatLogEvent::EnchantApplied(data) => {
+                Self::EnchantApplied(pb::EnchantApplied {
+                    header: Some(data.header.into()),
+                    spell_name: data.spell_name,
+                    item_id: data.item_id,
+                    item_name: data.item_name,
+                })
+            }
             typed::TypedCombatLogEvent::PlayerRegenDisabled(_) => {
                 Self::PlayerRegenDisabled(pb::PlayerRegenDisabled {})
             }

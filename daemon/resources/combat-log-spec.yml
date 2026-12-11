@@ -985,6 +985,38 @@ events:
     hasAdvancedBlock: false
     protoTag: 77
     notes: Source creates a destination object via the specified spell. This event is distinct from SPELL_SUMMON.
+  ENCHANT_REMOVED:
+    hasCommonHeader: true
+    hasSpellPrefix: false
+    protoTag: 78
+    notes: A temporary weapon enhancement was removed. The source can be nil/zero when the game removes an enchant while replacing it.
+    suffix:
+      - offset: 9
+        name: spell_name
+        type: quoted_string
+        notes: Enhancement name; preserve inline UI atlas markup verbatim.
+      - offset: 10
+        name: item_id
+        type: integer
+      - offset: 11
+        name: item_name
+        type: quoted_string
+  ENCHANT_APPLIED:
+    hasCommonHeader: true
+    hasSpellPrefix: false
+    protoTag: 79
+    notes: A temporary weapon enhancement was applied. A same-timestamp removal and application for the same destination and item may indicate a refresh; do not infer equipment slot from these fields.
+    suffix:
+      - offset: 9
+        name: spell_name
+        type: quoted_string
+        notes: Enhancement name; preserve inline UI atlas markup verbatim.
+      - offset: 10
+        name: item_id
+        type: integer
+      - offset: 11
+        name: item_name
+        type: quoted_string
 enums:
   spell_schools:
     type: hex_bitfield

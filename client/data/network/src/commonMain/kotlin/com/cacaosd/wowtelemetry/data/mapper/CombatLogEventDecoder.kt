@@ -13,6 +13,8 @@ import com.cacaosd.wowtelemetry.domain.CommonHeader
 import com.cacaosd.wowtelemetry.domain.DamageShieldEvent
 import com.cacaosd.wowtelemetry.domain.DamageShieldMissedEvent
 import com.cacaosd.wowtelemetry.domain.DamageSplitEvent
+import com.cacaosd.wowtelemetry.domain.EnchantAppliedEvent
+import com.cacaosd.wowtelemetry.domain.EnchantRemovedEvent
 import com.cacaosd.wowtelemetry.domain.EncounterEndEvent
 import com.cacaosd.wowtelemetry.domain.EncounterStartEvent
 import com.cacaosd.wowtelemetry.domain.EnvironmentalDamageEvent
@@ -605,6 +607,20 @@ internal fun decodeCombatLogEvent(type: String, data: JsonObject): CombatLogEven
     "SPELL_CREATE" -> SpellCreateEvent(
         header = data.requiredObject("header").decodeHeader(),
         spell = data.requiredObject("spell").decodeSpellPrefix(),
+    )
+
+    "ENCHANT_APPLIED" -> EnchantAppliedEvent(
+        header = data.requiredObject("header").decodeHeader(),
+        spellName = data.optionalString("spell_name"),
+        itemId = data.optionalString("item_id"),
+        itemName = data.optionalString("item_name"),
+    )
+
+    "ENCHANT_REMOVED" -> EnchantRemovedEvent(
+        header = data.requiredObject("header").decodeHeader(),
+        spellName = data.optionalString("spell_name"),
+        itemId = data.optionalString("item_id"),
+        itemName = data.optionalString("item_name"),
     )
 
     "SPELL_RESURRECT" -> SpellResurrectEvent(

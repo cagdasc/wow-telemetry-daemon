@@ -778,6 +778,22 @@ pub struct SpellCreateEventData {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+pub struct EnchantRemovedEventData {
+    pub header: CommonHeader,
+    pub spell_name: Option<String>,
+    pub item_id: Option<String>,
+    pub item_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct EnchantAppliedEventData {
+    pub header: CommonHeader,
+    pub spell_name: Option<String>,
+    pub item_id: Option<String>,
+    pub item_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 pub struct PlayerRegenDisabledEventData {}
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -978,6 +994,10 @@ pub enum TypedCombatLogEvent {
     PartyKill(PartyKillEventData),
     #[serde(rename = "SPELL_CREATE")]
     SpellCreate(SpellCreateEventData),
+    #[serde(rename = "ENCHANT_REMOVED")]
+    EnchantRemoved(EnchantRemovedEventData),
+    #[serde(rename = "ENCHANT_APPLIED")]
+    EnchantApplied(EnchantAppliedEventData),
     #[serde(rename = "PLAYER_REGEN_DISABLED")]
     PlayerRegenDisabled(PlayerRegenDisabledEventData),
     #[serde(rename = "PLAYER_REGEN_ENABLED")]
@@ -1056,6 +1076,8 @@ impl TypedCombatLogEvent {
             Self::CombatLogVersion(_) => "COMBAT_LOG_VERSION",
             Self::PartyKill(_) => "PARTY_KILL",
             Self::SpellCreate(_) => "SPELL_CREATE",
+            Self::EnchantRemoved(_) => "ENCHANT_REMOVED",
+            Self::EnchantApplied(_) => "ENCHANT_APPLIED",
             Self::PlayerRegenDisabled(_) => "PLAYER_REGEN_DISABLED",
             Self::PlayerRegenEnabled(_) => "PLAYER_REGEN_ENABLED",
             Self::UnrecognizedEvent(_) => "UNRECOGNIZED_EVENT",
@@ -3605,6 +3627,52 @@ pub fn from_decoded(
                 &["spell_id", "spell_name", "spell_school"],
             );
             data.insert("spell".to_owned(), Value::Object(spell));
+        }
+        "ENCHANT_REMOVED" => {
+            let mut header = Map::new();
+            move_fields(
+                &mut decoded_fields,
+                &mut header,
+                &[
+                    "source_guid",
+                    "source_name",
+                    "source_flags",
+                    "source_raid_flags",
+                    "dest_guid",
+                    "dest_name",
+                    "dest_flags",
+                    "dest_raid_flags",
+                ],
+            );
+            data.insert("header".to_owned(), Value::Object(header));
+            move_fields(
+                &mut decoded_fields,
+                &mut data,
+                &["spell_name", "item_id", "item_name"],
+            );
+        }
+        "ENCHANT_APPLIED" => {
+            let mut header = Map::new();
+            move_fields(
+                &mut decoded_fields,
+                &mut header,
+                &[
+                    "source_guid",
+                    "source_name",
+                    "source_flags",
+                    "source_raid_flags",
+                    "dest_guid",
+                    "dest_name",
+                    "dest_flags",
+                    "dest_raid_flags",
+                ],
+            );
+            data.insert("header".to_owned(), Value::Object(header));
+            move_fields(
+                &mut decoded_fields,
+                &mut data,
+                &["spell_name", "item_id", "item_name"],
+            );
         }
         "PLAYER_REGEN_DISABLED" => {}
         "PLAYER_REGEN_ENABLED" => {}

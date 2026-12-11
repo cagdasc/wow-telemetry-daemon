@@ -8,7 +8,7 @@ use crate::parser::CombatEvent;
 use crate::pb;
 use crate::typed_events::{GearSlot, TalentEntry};
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WireFormat {
@@ -410,6 +410,14 @@ mod tests {
                 pb::log_event::Data::SpellCreate(pb::SpellCreate::default()),
                 77,
             ),
+            (
+                pb::log_event::Data::EnchantRemoved(pb::EnchantRemoved::default()),
+                78,
+            ),
+            (
+                pb::log_event::Data::EnchantApplied(pb::EnchantApplied::default()),
+                79,
+            ),
         ] {
             let event = pb::LogEvent {
                 data: Some(data),
@@ -440,6 +448,30 @@ mod tests {
         let spell = create.spell.unwrap();
         assert_eq!(spell.spell_id.as_deref(), Some("48018"));
         assert_eq!(spell.spell_school, Some(0x20));
+    }
+
+    #[test]
+    fn protobuf_enchant_events_preserve_atlas_names_and_item_ids() {
+        let line = b"12/10/2026 23:46:11.6990  ENCHANT_REMOVED,0000000000000000,nil,0x80000000,0x80000000,Player-1,Player,0x511,0x80000000,\"Thalassian Phoenix Oil |A:Professions-ChatIcon-Quality-12-Tier2:20:20|a\",251156,\"Fallen Speaker's Staff\"";
+        let envelope =
+            pb::Envelope::decode(encode_event(7, log_event(parse_line(line))).as_slice()).unwrap();
+        let Some(pb::envelope::Body::Event(event)) = envelope.body else {
+            panic!("expected event body");
+        };
+        assert_eq!(
+            event.fields[8],
+            "Thalassian Phoenix Oil |A:Professions-ChatIcon-Quality-12-Tier2:20:20|a"
+        );
+        let Some(pb::log_event::Data::EnchantRemoved(enchant)) = event.data else {
+            panic!("expected ENCHANT_REMOVED");
+        };
+        assert_eq!(
+            enchant.spell_name.as_deref(),
+            Some("Thalassian Phoenix Oil |A:Professions-ChatIcon-Quality-12-Tier2:20:20|a")
+        );
+        assert_eq!(enchant.item_id.as_deref(), Some("251156"));
+        assert_eq!(enchant.item_name.as_deref(), Some("Fallen Speaker's Staff"));
+        assert_eq!(enchant.header.unwrap().source_name, None);
     }
 
     #[test]
