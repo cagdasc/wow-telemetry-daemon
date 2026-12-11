@@ -17,6 +17,7 @@ sealed interface CompanionMessage {
         val daemonStatus: String? = null,
         val hasActiveBatch: Boolean = false,
         val analyzedEvents: Long = 0,
+        val collectedEvents: Long = 0,
         val isAnswering: Boolean = false,
         val isPhrasingEvent: Boolean = false,
         val isProcessing: Boolean = false,

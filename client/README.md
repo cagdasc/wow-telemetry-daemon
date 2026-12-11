@@ -41,7 +41,7 @@ persists combat sessions, and broadcasts real-time spoken alerts to an Android m
 │  │(LAN connection)  │          │(Android TTS / STT) │  │
 │  └──────────────────┘          └────────────────────┘  │
 │  ┌──────────────────────────────────────────────────┐  │
-│  │Compose UI (connection, audio volume, status)     │  │
+│  │Compose UI (connection, speech settings, status)  │  │
 │  └──────────────────────────────────────────────────┘  │
 └────────────────────────────────────────────────────────┘
 ```
@@ -53,7 +53,6 @@ persists combat sessions, and broadcasts real-time spoken alerts to an Android m
 | Module                   | Platform         | Description                                                                                                                                                                                                                   |
 |--------------------------|------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **`:desktopApp`**        | Desktop / JVM    | Main desktop application. Connects to the daemon, runs combat metrics, hosts local Room databases, executes Ollama LLM narration via Spring AI, and broadcasts voice alerts via an embedded Ktor WebSocket server.            |
-| **`:androidApp`**        | Android (SDK 37) | Full Android client application providing live stream ingestion, combat overview, and local session playback on mobile devices.                                                                                               |
 | **`:android-companion`** | Android          | Hands-free companion app. Connects over LAN to the desktop companion server and delivers real-time voice callouts using Android Text-To-Speech (TTS).                                                                         |
 | **`:data:websocket`**    | KMP shared       | Centralized managed WebSocket client library (`ManagedWebSocketClient`, `WebSocketConfig`). Features exponential backoff reconnection, connection state tracking, and isolated one-shot command execution (`executeCommand`). |
 | **`:data:network`**      | KMP shared       | Wire Protobuf mappers (`ProtoCombatLogEventMapper`), JSON DTO decoders, repository implementations, and companion server controller.                                                                                          |
@@ -70,7 +69,7 @@ persists combat sessions, and broadcasts real-time spoken alerts to an Android m
 ### Prerequisites
 
 - **JDK 17+** (Java 21 recommended)
-- **Android SDK** (for `:androidApp` and `:android-companion`)
+- **Android SDK** (for `:android-companion`)
 - **[Ollama](https://ollama.ai)** running locally with a model pulled (e.g. `ollama run llama3.2`) for AI narration
 
 ### 1. Run the Desktop Client
@@ -103,13 +102,6 @@ cd client
 2. Enter your desktop machine's LAN IP address and the companion server port (default `8766`).
 3. Tap **Connect** to start receiving real-time spoken battle announcements.
 
-### 3. Run the Full Android App
-
-```sh
-cd client
-./gradlew :androidApp:installDebug
-```
-
 ---
 
 ## Key Features
@@ -129,8 +121,8 @@ All WebSocket communication delegates to `ManagedWebSocketClient`, configured vi
 ### 2. Ingest Modes & Session Replay
 
 - **`LIVE` (default)**: Parses and processes combat events in real time as they arrive from the daemon.
-- **`COLLECT`**: In addition to live analysis, spills raw frames into an append-only `.wowlog` session file via
-  `CombatLogSessionStore`.
+- **`COLLECT`**: Spills raw frames into an append-only `.wowlog` session file via `CombatLogSessionStore`.
+  Frames are decoded and analyzed when you process the recording.
 - **Session Replay**: Saved `.wowlog` sessions can be replayed at any time in 2,000-frame chunks for post-match review
   and retrospective AI narration.
 
@@ -187,8 +179,7 @@ Core calculations never rely on an LLM:
 # Compile Desktop target
 ./gradlew :desktopApp:compileKotlin
 
-# Assemble Android debug APKs
-./gradlew :androidApp:assembleDebug
+# Assemble Android companion debug APK
 ./gradlew :android-companion:assembleDebug
 ```
 

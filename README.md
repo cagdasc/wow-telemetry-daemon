@@ -12,7 +12,7 @@ WoWCombatLog.txt ──► Rust Daemon ──WebSocket──► Kotlin Client �
 | Component | Language | Description |
 |-----------|----------|-------------|
 | [`daemon/`](daemon/) | Rust | Sidecar that tails `WoWCombatLog.txt`, parses CLEU records, and streams typed events over WebSocket (Protobuf binary default, JSON optional). Also writes JSON Lines to stdout. |
-| [`client/`](client/) | Kotlin Multiplatform | App suite with desktop, Android, and companion targets. Receives the event stream, runs deterministic combat analysis, narrates via local LLM, and broadcasts voice summaries. |
+| [`client/`](client/) | Kotlin Multiplatform | Desktop client and Android companion. Receives the event stream, runs deterministic combat analysis, narrates via local LLM, and broadcasts voice summaries. |
 
 ### Client Applications
 
@@ -44,7 +44,7 @@ The WebSocket protocol is the contract connecting all components. See the [proto
 |-----------|-------------|
 | Daemon | Rust toolchain (stable) |
 | Client | JDK 17+, Gradle (wrapper included) |
-| Android apps | Android SDK, device or emulator |
+| Android Companion | Android SDK, device or emulator |
 | LLM narration | [Ollama](https://ollama.ai) running locally (optional) |
 
 ### 1. Run the Daemon (Host Machine)

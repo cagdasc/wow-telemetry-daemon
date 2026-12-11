@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
@@ -101,6 +102,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import com.cacaosd.wowtelemetry.client.ui.theme.ChronicleArcane
 import com.cacaosd.wowtelemetry.client.ui.theme.ChronicleError
 import com.cacaosd.wowtelemetry.client.ui.theme.ChronicleSuccess
@@ -108,6 +113,8 @@ import com.cacaosd.wowtelemetry.client.ui.theme.ChronicleTextMuted
 import com.cacaosd.wowtelemetry.client.ui.theme.ChronicleWarning
 import com.cacaosd.wowtelemetry.companion.network.CompanionConnectionStatus
 import com.cacaosd.wowtelemetry.companion.speech.CompanionVoiceState
+import com.cacaosd.wowtelemetry.companion.speech.SpeechConfig
+import com.cacaosd.wowtelemetry.companion.ui.settings.SpeechSettingsScreen
 import com.cacaosd.wowtelemetry.domain.companion.CompanionMessage
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -133,6 +140,79 @@ fun CompanionScreen(
     onDismissError: () -> Unit,
     onSendMessage: (String) -> Unit,
     onSelectEncounters: (List<Long>?) -> Unit,
+    onUpdateTtsSettings: (SpeechConfig) -> Unit,
+    onTestTts: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val navController = rememberNavController()
+
+    NavHost(navController, startDestination = "companion") {
+        composable("companion") {
+            CompanionScreenContent(
+                state = state,
+                hasAudioPermission = hasAudioPermission,
+                onRequestPermission = onRequestPermission,
+                onUpdateHost = onUpdateHost,
+                onUpdatePort = onUpdatePort,
+                onToggleConnectionConfig = onToggleConnectionConfig,
+                onConnect = onConnect,
+                onDisconnect = onDisconnect,
+                onStartListening = onStartListening,
+                onStopListening = onStopListening,
+                onStopSpeaking = onStopSpeaking,
+                onToggleExpansion = onToggleExpansion,
+                onReplayMessage = onReplayMessage,
+                onClearMessages = onClearMessages,
+                onDismissError = onDismissError,
+                onSendMessage = onSendMessage,
+                onSelectEncounters = onSelectEncounters,
+                onUpdateTtsSettings = onUpdateTtsSettings,
+                onTestTts = onTestTts,
+                navController = navController,
+                modifier = modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .imePadding(),
+            )
+        }
+        composable("settings") {
+            SpeechSettingsScreen(
+                config = state.speechConfig,
+                availableVoices = state.availableVoices,
+                availableEngines = state.availableEngines,
+                onConfigChange = onUpdateTtsSettings,
+                saveState = state.speechSaveState,
+                saveError = state.speechSaveError,
+                onTestTts = onTestTts,
+                onBack = { navController.popBackStack() },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CompanionScreenContent(
+    state: CompanionUiState,
+    hasAudioPermission: Boolean,
+    onRequestPermission: () -> Unit,
+    onUpdateHost: (String) -> Unit,
+    onUpdatePort: (Int) -> Unit,
+    onToggleConnectionConfig: () -> Unit,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
+    onStartListening: () -> Unit,
+    onStopListening: () -> Unit,
+    onStopSpeaking: () -> Unit,
+    onToggleExpansion: (String) -> Unit,
+    onReplayMessage: (CompanionChatMessage) -> Unit,
+    onClearMessages: () -> Unit,
+    onDismissError: () -> Unit,
+    onSendMessage: (String) -> Unit,
+    onSelectEncounters: (List<Long>?) -> Unit,
+    onUpdateTtsSettings: (SpeechConfig) -> Unit,
+    onTestTts: () -> Unit,
+    navController: NavHostController,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -200,6 +280,20 @@ fun CompanionScreen(
                             )
                         }
                     }
+
+                    // Speech Settings Button
+                    IconButton(
+                        onClick = {
+                            navController.navigate("settings") {
+                                launchSingleTop = true
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = "Speech Settings",
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -266,8 +360,15 @@ fun CompanionScreen(
                     "DISCONNECTED" -> "offline"
                     else -> "unknown"
                 }
+                val eventCountLabel = when {
+                    state.collectedEvents > 0 && state.analyzedEvents > 0 ->
+                        "${state.collectedEvents} collected · ${state.analyzedEvents} analyzed"
+
+                    state.collectedEvents > 0 -> "${state.collectedEvents} collected"
+                    else -> "${state.analyzedEvents} analyzed"
+                }
                 Text(
-                    text = "Daemon $daemonLabel · ${state.analyzedEvents} events" +
+                    text = "Daemon $daemonLabel · $eventCountLabel" +
                             if (state.hasActiveBatch) " · receiving events" else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -315,20 +416,20 @@ fun CompanionScreen(
                         )
                     }
                 }
+            }
 
-                // Collapsible Desktop Connection Configuration in a bottom sheet
-                if (state.isConnectionConfigExpanded) {
-                    ModalBottomSheet(onDismissRequest = onToggleConnectionConfig) {
-                        ConnectionConfigCard(
-                            host = state.host,
-                            port = state.port,
-                            status = state.connectionStatus,
-                            onUpdateHost = onUpdateHost,
-                            onUpdatePort = onUpdatePort,
-                            onConnect = onConnect,
-                            onDisconnect = onDisconnect,
-                        )
-                    }
+            // Collapsible Desktop Connection Configuration in a bottom sheet
+            if (state.isConnectionConfigExpanded) {
+                ModalBottomSheet(onDismissRequest = onToggleConnectionConfig) {
+                    ConnectionConfigCard(
+                        host = state.host,
+                        port = state.port,
+                        status = state.connectionStatus,
+                        onUpdateHost = onUpdateHost,
+                        onUpdatePort = onUpdatePort,
+                        onConnect = onConnect,
+                        onDisconnect = onDisconnect,
+                    )
                 }
             }
 

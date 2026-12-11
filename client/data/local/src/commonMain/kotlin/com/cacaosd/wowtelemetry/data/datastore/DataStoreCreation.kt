@@ -11,3 +11,4 @@ fun createDataStore(producePath: () -> String): DataStore<Preferences> =
     )
 
 internal const val settingsDataStoreFileName = "wow-telemetry-settings.preferences_pb"
+internal const val companionSettingsDataStoreFileName = "companion-settings.preferences_pb"

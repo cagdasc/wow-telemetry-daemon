@@ -422,6 +422,7 @@ class TelemetryViewModel(
                     daemonStatus = state.daemonConnection.status.name,
                     hasActiveBatch = state.activeBatch != null,
                     analyzedEvents = state.analyzedEvents,
+                    collectedEvents = state.recording.frameCount,
                     isAnswering = state.isAnswering,
                     isPhrasingEvent = state.isPhrasingEvent,
                     isProcessing = state.isProcessingSession,

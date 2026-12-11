@@ -20,3 +20,17 @@ Auto-Clarity: plain prose for security warnings, irreversible actions, step orde
 Boundaries: code, comments, commits, PRs, docs written normal; existing comments kept unless asked.
 Floor: code, commands, paths, numbers and error strings verbatim; never drop not/never/no/only.
 <!-- caveman-end -->
+
+## Android Companion UI
+
+- Use Material 3 primitives and semantic theme tokens. Do not use emoji as structural icons.
+- Keep screen structure predictable: `Scaffold`, `TopAppBar`, one scroll container, and 16dp content gutters.
+- Keep interactive targets at least 48dp. Give icon-only controls meaningful `contentDescription` values.
+- Keep form edits local until the user taps `Save`. Do not persist from every keystroke or slider event.
+- Show dirty state through a disabled/enabled Save action. Do not discard unsaved edits when unrelated state changes.
+- Keep settings fields visibly labeled. Put helper text and validation beside the affected field.
+- Use one shared source of truth for settings. UI draft state must map to `SpeechConfig` without hidden transformations.
+- Keep navigation predictable. Back returns to the previous route and does not silently save or discard changes.
+- Prefer `data class` for in-memory settings. Add `Parcelable` only when Android navigation or `Intent` extras require
+  it.
+- Test small-screen, landscape, large-text, dark-theme, and accessibility behavior before UI delivery.

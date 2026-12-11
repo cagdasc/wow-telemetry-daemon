@@ -1,12 +1,15 @@
 package com.cacaosd.wowtelemetry.companion
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cacaosd.wowtelemetry.companion.network.CompanionConnectionStatus
 import com.cacaosd.wowtelemetry.companion.network.CompanionWebSocketClient
 import com.cacaosd.wowtelemetry.companion.speech.CompanionSpeechEngine
 import com.cacaosd.wowtelemetry.companion.speech.CompanionVoiceState
+import com.cacaosd.wowtelemetry.companion.speech.SpeechConfig
+import com.cacaosd.wowtelemetry.companion.speech.SpeechSettingsRepository
+import com.cacaosd.wowtelemetry.companion.speech.TtsEngineInfo
+import com.cacaosd.wowtelemetry.data.datastore.DataStoreManager
 import com.cacaosd.wowtelemetry.domain.companion.CompanionMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,12 +17,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 enum class MessageSender {
     USER,
     ASSISTANT,
     SYSTEM,
+}
+
+enum class SpeechSaveState {
+    IDLE,
+    SAVING,
+    SAVED,
+    ERROR,
 }
 
 data class CompanionChatMessage(
@@ -41,6 +52,7 @@ data class CompanionUiState(
     val connectionStatus: CompanionConnectionStatus = CompanionConnectionStatus.DISCONNECTED,
     val voiceState: CompanionVoiceState = CompanionVoiceState.IDLE,
     val isNarrating: Boolean = false,
+    val isAnswering: Boolean = false,
     val host: String = "192.168.0.29",
     val port: Int = 8766,
     val messages: List<CompanionChatMessage> = emptyList(),
@@ -52,11 +64,16 @@ data class CompanionUiState(
     val daemonStatus: String? = null,
     val hasActiveBatch: Boolean = false,
     val analyzedEvents: Long = 0,
-    val isAnswering: Boolean = false,
+    val collectedEvents: Long = 0,
     val isProcessing: Boolean = false,
     val partialTranscript: String = "",
     val errorMessage: String? = null,
     val isConnectionConfigExpanded: Boolean = false,
+    val speechConfig: SpeechConfig = SpeechConfig(),
+    val availableVoices: List<com.cacaosd.wowtelemetry.companion.speech.VoiceInfo> = emptyList(),
+    val availableEngines: List<TtsEngineInfo> = emptyList(),
+    val speechSaveState: SpeechSaveState = SpeechSaveState.IDLE,
+    val speechSaveError: String? = null,
 ) {
     val lastTranscribedCommand: String?
         get() = messages.lastOrNull { it.sender == MessageSender.USER }?.fullText
@@ -65,7 +82,10 @@ data class CompanionUiState(
         get() = messages.lastOrNull { it.sender == MessageSender.ASSISTANT }?.let { it.ttsSummary ?: it.fullText }
 }
 
-class CompanionViewModel(context: Context) : ViewModel() {
+class CompanionViewModel(
+    dataStoreManager: DataStoreManager,
+    val speechEngine: CompanionSpeechEngine,
+) : ViewModel() {
 
     val webSocketClient = CompanionWebSocketClient()
     private var activeNarrationId: String? = null
@@ -73,20 +93,19 @@ class CompanionViewModel(context: Context) : ViewModel() {
     private val _uiState = MutableStateFlow(CompanionUiState())
     val uiState: StateFlow<CompanionUiState> = _uiState.asStateFlow()
 
-    val speechEngine = CompanionSpeechEngine(
-        context = context,
-        onFinalTranscript = { transcript ->
-            handleFinalTranscript(transcript)
-        },
-        onRecognitionError = { err ->
-            _uiState.update { it.copy(errorMessage = err) }
-        },
-        onError = { err ->
-            _uiState.update { it.copy(errorMessage = err) }
-        },
-    )
+    private val speechSettingsRepository = SpeechSettingsRepository(dataStoreManager)
 
     init {
+        // Load speech config from DataStore
+        viewModelScope.launch {
+            speechSettingsRepository.speechConfig
+                .onEach { config ->
+                    _uiState.update { it.copy(speechConfig = config) }
+                    speechEngine.updateConfig(config)
+                }
+                .launchIn(viewModelScope)
+        }
+
         webSocketClient.connectionStatus
             .onEach { status ->
                 if (status != CompanionConnectionStatus.CONNECTED) {
@@ -138,6 +157,27 @@ class CompanionViewModel(context: Context) : ViewModel() {
                 _uiState.update { it.copy(partialTranscript = partial) }
             }
             .launchIn(viewModelScope)
+
+        speechEngine.finalTranscripts
+            .onEach { transcript -> handleFinalTranscript(transcript) }
+            .launchIn(viewModelScope)
+
+        speechEngine.errors
+            .onEach { error -> _uiState.update { it.copy(errorMessage = error) } }
+            .launchIn(viewModelScope)
+
+        speechEngine.availableVoices
+            .onEach { voices ->
+                _uiState.update { it.copy(availableVoices = voices) }
+            }
+            .launchIn(viewModelScope)
+
+        speechEngine.availableEngines
+            .onEach { engines ->
+                _uiState.update { it.copy(availableEngines = engines) }
+            }
+            .launchIn(viewModelScope)
+
     }
 
     fun updateHost(host: String) {
@@ -210,6 +250,28 @@ class CompanionViewModel(context: Context) : ViewModel() {
         }
     }
 
+    /** Update TTS settings from a complete SpeechConfig */
+    fun updateTtsSettings(newConfig: SpeechConfig) {
+        _uiState.update { it.copy(speechSaveState = SpeechSaveState.SAVING, speechSaveError = null) }
+        viewModelScope.launch {
+            runCatching {
+                speechSettingsRepository.saveConfig(newConfig)
+            }.onSuccess {
+                _uiState.update { it.copy(speechSaveState = SpeechSaveState.SAVED) }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        speechSaveState = SpeechSaveState.ERROR,
+                        speechSaveError = error.message ?: "Could not save speech settings.",
+                    )
+                }
+            }
+        }
+    }
+
+    /** Get available TTS voices */
+    val availableVoices = speechEngine.availableVoices
+
     private fun handleFinalTranscript(transcript: String) {
         val userMessage = CompanionChatMessage(
             sender = MessageSender.USER,
@@ -250,6 +312,7 @@ class CompanionViewModel(context: Context) : ViewModel() {
                         daemonStatus = message.daemonStatus,
                         hasActiveBatch = message.hasActiveBatch,
                         analyzedEvents = message.analyzedEvents,
+                        collectedEvents = message.collectedEvents,
                         isAnswering = message.isAnswering,
                         isNarrating = message.isPhrasingEvent,
                         isProcessing = message.isProcessing,

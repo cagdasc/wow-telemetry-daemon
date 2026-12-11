@@ -21,13 +21,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.koin.androidx.viewmodel.ext.android.viewModel
 
 private const val LOCAL_NETWORK_PERMISSION_API = 37
 private const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var viewModel: CompanionViewModel
+    private val viewModel: CompanionViewModel by viewModel()
     private var hasAudioPermission by mutableStateOf(false)
 
     private val permissionLauncher = registerForActivityResult(
@@ -53,8 +54,6 @@ class MainActivity : ComponentActivity() {
             ensureLocalNetworkAccess()
         }
 
-        viewModel = CompanionViewModel(applicationContext)
-
         setContent {
             val state by viewModel.uiState.collectAsState()
 
@@ -79,6 +78,8 @@ class MainActivity : ComponentActivity() {
                     onDismissError = viewModel::clearError,
                     onSendMessage = viewModel::sendMessage,
                     onSelectEncounters = viewModel::selectEncounters,
+                    onUpdateTtsSettings = viewModel::updateTtsSettings,
+                    onTestTts = { viewModel.speechEngine.speak("Test message from WoW Telemetry companion") },
                 )
             }
         }
